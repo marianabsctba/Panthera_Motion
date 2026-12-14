@@ -262,12 +262,22 @@ async function juntar() {
   if (musica) fd.append("musica", musica);
   fd.append("volume", String($("#volume").value / 100));
   fd.append("fade", $("#fade").value);
+  const narracao = $("#narracao").value.trim();
+  if (narracao) {
+    fd.append("narracao", narracao);
+    fd.append("narracao_voz", $("#narracao-voz").value);
+    fd.append("narracao_velocidade", String($("#narracao-velocidade").value / 100));
+    fd.append("narracao_atraso", String($("#narracao-atraso").value / 10));
+  }
   const botao = $("#botao-juntar");
   botao.disabled = true;
   try {
     await api("/api/montagens", { method: "POST", body: fd });
     estado.juntar = [];
     $("#musica").value = "";
+    $("#narracao").value = "";
+    $("#audio-previa").hidden = true;
+    $("#duracao-narracao").textContent = "";
     desenharJuntar();
     await atualizarMontagens();
   } catch (e) {
@@ -299,7 +309,7 @@ async function atualizarMontagens() {
             el("span", { class: `selo ${m.estado === "montando" ? "gerando" : m.estado}` },
               m.estado === "montando" ? "Juntando" : m.estado === "pronto" ? "Pronto" : "Erro"),
             el("span", { class: "tempo" }, m.duracao ? `${m.duracao} s` : "")),
-          el("p", { class: "detalhes" }, `${m.cenas.length} cena${m.cenas.length === 1 ? "" : "s"}${m.musica ? " · com música" : ""}`),
+          el("p", { class: "detalhes" }, `${m.cenas.length} cena${m.cenas.length === 1 ? "" : "s"}${m.musica ? " · com música" : ""}${m.narracao ? " · com narração" : ""}`),
           el("div", { class: "barra indeterminada", hidden: m.estado === "montando" ? null : "" }, el("div")),
           el("p", { class: "etapa erro" }, m.erro || ""),
           el("div", { class: "acoes" },
@@ -450,6 +460,51 @@ async function ciclo() {
     || (montagens || []).some((m) => m.estado === "montando");
   setTimeout(ciclo, ativos ? 1500 : 5000);
 }
+
+// ---------- narração ----------
+const virgula = (n, casas) => n.toFixed(casas).replace(".", ",");
+
+async function carregarVozes() {
+  const v = await api("/api/vozes");
+  const bloco = $("#bloco-narracao");
+  if (!v.disponivel) { bloco.hidden = true; return; }
+  for (const voz of v.vozes) $("#narracao-voz").append(el("option", { value: voz.id }, voz.rotulo));
+}
+
+async function ouvirNarracao() {
+  const texto = $("#narracao").value.trim();
+  const info = $("#duracao-narracao");
+  if (!texto) { info.textContent = "Escreva o que a voz fala."; return; }
+  const botao = $("#ouvir-narracao");
+  botao.disabled = true;
+  botao.textContent = "Gerando…";
+  const fd = new FormData();
+  fd.append("texto", texto);
+  fd.append("voz_id", $("#narracao-voz").value);
+  fd.append("velocidade", String($("#narracao-velocidade").value / 100));
+  try {
+    const r = await api("/api/vozes/previa", { method: "POST", body: fd });
+    const audio = $("#audio-previa");
+    audio.src = r.audio;
+    audio.hidden = false;
+    audio.play().catch(() => {});
+    const total = estado.juntar.reduce((s, id) => s + (trabalhos.get(id)?.parametros.duracao || 0), 0);
+    const inicio = $("#narracao-atraso").value / 10;
+    info.textContent = `A fala tem ${virgula(r.duracao, 1)} s` + (total && inicio + r.duracao > total
+      ? ` e o vídeo uns ${total} s: encurte o texto ou junte mais cenas.`
+      : ".");
+  } catch (e) {
+    info.textContent = e.message;
+  } finally {
+    botao.disabled = false;
+    botao.textContent = "Ouvir";
+  }
+}
+
+$("#ouvir-narracao").addEventListener("click", ouvirNarracao);
+$("#narracao-velocidade").addEventListener("input", (e) => { $("#velocidade-valor").textContent = `×`; });
+$("#narracao-atraso").addEventListener("input", (e) => { $("#atraso-valor").textContent = ` s`; });
+carregarVozes().catch(() => { $("#bloco-narracao").hidden = true; });
 
 ligarSoltar();
 $("#form").addEventListener("submit", enviar);

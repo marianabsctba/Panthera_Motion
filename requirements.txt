@@ -5,3 +5,4 @@ httpx==0.28.1
 websockets==14.1
 pillow==11.1.0
 imageio-ffmpeg==0.6.0
+kokoro-onnx==0.6.1

@@ -61,5 +61,16 @@ foreach ($a in $arquivos) {
     if ($LASTEXITCODE -ne 0) { throw "Falha ao baixar $($a[1])" }
 }
 
+Passo "Voz em português (Kokoro, uns 350 MB)"
+$pastaVoz = Join-Path $Base "voz"
+New-Item -ItemType Directory -Force $pastaVoz | Out-Null
+$k = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0"
+foreach ($nome in @("kokoro-v1.0.onnx", "voices-v1.0.bin")) {
+    $destino = Join-Path $pastaVoz $nome
+    if (Test-Path $destino) { Write-Host "  já existe: $nome"; continue }
+    curl.exe -L --fail --retry 5 -o $destino "$k/$nome"
+    if ($LASTEXITCODE -ne 0) { throw "Falha ao baixar $nome" }
+}
+
 New-Item -ItemType Directory -Force (Join-Path $Raiz "dados") | Out-Null
 Passo "Pronto. Rode .\start.ps1"

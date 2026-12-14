@@ -77,8 +77,12 @@ class Cena:
 
 
 def juntar(cenas: list[Cena], largura: int, altura: int, destino: Path,
-           musica: Path | None = None, volume: float = 0.8, fade: float = 2.0) -> float:
-    """Junta as cenas num MP4 so, com musica opcional. Devolve a duracao em segundos."""
+           musica: Path | None = None, volume: float = 0.8, fade: float = 2.0,
+           narracao: Path | None = None, atraso: float = 0.5, volume_narracao: float = 1.0) -> float:
+    """Junta as cenas num MP4 so, com musica e narracao opcionais. Devolve a duracao em segundos.
+
+    Com musica e narracao juntas, a musica abaixa sozinha enquanto a voz fala (sidechain).
+    """
     if not cenas:
         raise ErroDeVideo("Escolha pelo menos uma cena.")
     args: list[str] = ["-y"]
@@ -98,15 +102,41 @@ def juntar(cenas: list[Cena], largura: int, altura: int, destino: Path,
     total = total_quadros / FPS
 
     mapa = ["-map", "[v]"]
+    proxima = len(cenas)
+    rotulo_musica = rotulo_voz = None
     if musica is not None:
         args += ["-i", str(musica)]
-        m = len(cenas)
         fade = max(0.0, min(fade, total / 2))
         volume = max(0.0, min(volume, 2.0))
-        filtro_audio = f"[{m}:a]atrim=0:{total:.3f},asetpts=PTS-STARTPTS,volume={volume:.2f}"
+        filtro_audio = (f"[{proxima}:a]aformat=sample_rates=48000:channel_layouts=stereo,"
+                        f"atrim=0:{total:.3f},asetpts=PTS-STARTPTS,volume={volume:.2f}")
         if fade > 0:
             filtro_audio += f",afade=t=out:st={total - fade:.3f}:d={fade:.3f}"
-        filtros.append(filtro_audio + "[a]")
+        filtros.append(filtro_audio + "[mus]")
+        rotulo_musica = "[mus]"
+        proxima += 1
+    if narracao is not None:
+        atraso = max(0.0, min(atraso, 10.0))
+        fala = duracao(narracao)
+        if atraso + fala > total + 0.25:
+            raise ErroDeVideo(
+                f"A narração tem {fala:.1f} s e começa em {atraso:.1f} s, mas o vídeo tem {total:.1f} s. "
+                "Encurte o texto, aumente a velocidade da voz ou junte mais cenas."
+            )
+        args += ["-i", str(narracao)]
+        ms = int(atraso * 1000)
+        filtros.append(
+            f"[{proxima}:a]aformat=sample_rates=48000:channel_layouts=stereo,adelay={ms}|{ms},"
+            f"volume={max(0.0, min(volume_narracao, 2.0)):.2f},apad,atrim=0:{total:.3f}[voz]"
+        )
+        rotulo_voz = "[voz]"
+    if rotulo_musica and rotulo_voz:
+        filtros.append("[voz]asplit=2[voz1][voz2]")
+        filtros.append("[mus][voz1]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=400[musb]")
+        filtros.append("[musb][voz2]amix=inputs=2:duration=first:normalize=0[a]")
+    elif rotulo_musica or rotulo_voz:
+        filtros.append(f"{rotulo_musica or rotulo_voz}anull[a]")
+    if rotulo_musica or rotulo_voz:
         mapa += ["-map", "[a]", "-c:a", "aac", "-b:a", "192k"]
 
     destino.parent.mkdir(parents=True, exist_ok=True)

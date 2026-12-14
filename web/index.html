@@ -108,6 +108,29 @@
             <input type="range" id="fade" min="0" max="6" value="2">
           </label>
         </div>
+        <details class="narracao" id="bloco-narracao">
+          <summary>Narração (voz gerada por texto)</summary>
+          <label class="campo">
+            <span>O que a voz fala</span>
+            <textarea id="narracao" rows="3" maxlength="1500" placeholder="ex.: Eu sou a Panthera. Ninguém atravessa este castelo sem a minha permissão."></textarea>
+          </label>
+          <div class="opcoes-juntar">
+            <label class="campo"><span>Voz</span><select id="narracao-voz"></select></label>
+            <label class="campo">
+              <span>Velocidade: <output id="velocidade-valor">1,0×</output></span>
+              <input type="range" id="narracao-velocidade" min="60" max="150" value="100" step="5">
+            </label>
+            <label class="campo">
+              <span>Começa em: <output id="atraso-valor">0,5 s</output></span>
+              <input type="range" id="narracao-atraso" min="0" max="50" value="5">
+            </label>
+          </div>
+          <div class="ouvir">
+            <button type="button" class="secundario" id="ouvir-narracao">Ouvir</button>
+            <audio id="audio-previa" controls hidden></audio>
+            <span class="dica" id="duracao-narracao"></span>
+          </div>
+        </details>
         <p class="resumo" id="resumo-juntar"></p>
         <button type="button" class="botao" id="botao-juntar">Juntar</button>
         <p class="erro-form" id="erro-juntar" role="alert"></p>

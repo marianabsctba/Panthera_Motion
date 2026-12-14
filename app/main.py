@@ -17,7 +17,7 @@ from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, imagem, montagem, presets, workflow
+from . import __version__, imagem, montagem, presets, voz, workflow
 from .comfy import Comfy, ComfyErro, ComfyIndisponivel, erro_do_historico, video_da_saida
 from .config import CONFIG, RAIZ
 from .db import ESTADOS_FINAIS, Banco
@@ -493,6 +493,7 @@ async def continuar(
 
 PASTA_MONTAGENS = CONFIG.dados / "montagens"
 PASTA_MUSICAS = CONFIG.dados / "musicas"
+PASTA_VOZES = CONFIG.dados / "vozes"
 MAX_MUSICA_MB = 40
 _EXT_MUSICA = {".mp3", ".wav", ".ogg", ".opus", ".flac", ".m4a", ".aac"}
 
@@ -504,6 +505,7 @@ def _montagem_publica(m: dict) -> dict:
         "estado": m["estado"],
         "cenas": m["cenas"],
         "musica": bool(m.get("musica")),
+        "narracao": (PASTA_VOZES / f"{m['id']}.wav").is_file(),
         "duracao": m.get("duracao"),
         "erro": m.get("erro"),
         "video": f"/api/montagens/{m['id']}/video" if m["estado"] == "pronto" else None,
@@ -512,13 +514,18 @@ def _montagem_publica(m: dict) -> dict:
 
 
 async def _executar_montagem(id_: str, cenas: list[montagem.Cena], largura: int, altura: int,
-                             musica: Path | None, volume: float, fade: float) -> None:
+                             musica: Path | None, volume: float, fade: float, fala: dict | None = None) -> None:
+    arq_fala = None
     try:
+        if fala:
+            arq_fala = PASTA_VOZES / f"{id_}.wav"
+            await asyncio.to_thread(voz.falar, fala["texto"], fala["voz"], fala["velocidade"], arq_fala)
         total = await asyncio.to_thread(
-            montagem.juntar, cenas, largura, altura, PASTA_MONTAGENS / f"{id_}.mp4", musica, volume, fade
+            montagem.juntar, cenas, largura, altura, PASTA_MONTAGENS / f"{id_}.mp4", musica, volume, fade,
+            arq_fala, fala["atraso"] if fala else 0.5, fala["volume"] if fala else 1.0,
         )
         banco.atualizar_montagem(id_, "pronto", duracao=total)
-    except montagem.ErroDeVideo as e:
+    except (montagem.ErroDeVideo, voz.ErroDeVoz) as e:
         banco.atualizar_montagem(id_, "erro", erro=str(e))
     except Exception:  # noqa: BLE001
         log.exception("falha ao juntar")
@@ -534,8 +541,22 @@ async def criar_montagem(
     musica: UploadFile | None = File(None),
     volume: float = Form(0.8),
     fade: float = Form(2.0),
+    narracao: str = Form(""),
+    narracao_voz: str = Form("pf_dora"),
+    narracao_velocidade: float = Form(1.0),
+    narracao_atraso: float = Form(0.5),
+    narracao_volume: float = Form(1.0),
 ):
     ids = [c.strip() for c in cenas.split(",") if c.strip()]
+    texto_fala = limpar_texto(narracao, voz.MAX_TEXTO)
+    fala = None
+    if texto_fala:
+        if not voz.disponivel():
+            raise HTTPException(503, "O modelo de voz não está instalado. Rode o install.ps1.")
+        if narracao_voz not in {v["id"] for v in voz.VOZES}:
+            raise HTTPException(422, "Voz inválida.")
+        fala = {"texto": texto_fala, "voz": narracao_voz, "velocidade": max(0.6, min(narracao_velocidade, 1.5)),
+                "atraso": max(0.0, min(narracao_atraso, 10.0)), "volume": max(0.0, min(narracao_volume, 2.0))}
     if not ids or len(ids) > 40:
         raise HTTPException(422, "Escolha de 1 a 40 cenas.")
     lista = [_trabalho_ou_404(i) for i in ids]
@@ -570,7 +591,7 @@ async def criar_montagem(
     banco.criar_montagem(id_, ids, caminho_musica.name if caminho_musica else None)
     tarefa = asyncio.create_task(_executar_montagem(
         id_, cenas_ffmpeg, primeira["largura"], primeira["altura"], caminho_musica,
-        max(0.0, min(volume, 2.0)), max(0.0, min(fade, 10.0)),
+        max(0.0, min(volume, 2.0)), max(0.0, min(fade, 10.0)), fala,
     ))
     _tarefas_montagem.add(tarefa)
     tarefa.add_done_callback(_tarefas_montagem.discard)
@@ -606,10 +627,42 @@ async def apagar_montagem(id_: str):
     if m["estado"] == "montando":
         raise HTTPException(409, "Espere terminar de juntar.")
     (PASTA_MONTAGENS / f"{m['id']}.mp4").unlink(missing_ok=True)
+    (PASTA_VOZES / f"{m['id']}.wav").unlink(missing_ok=True)
     if m.get("musica"):
         (PASTA_MUSICAS / Path(m["musica"]).name).unlink(missing_ok=True)
     banco.apagar_montagem(m["id"])
     return {"ok": True}
+
+
+# ---------------------------------------------------------------- voz
+
+@app.get("/api/vozes")
+async def vozes():
+    return {"disponivel": voz.disponivel(), "vozes": voz.VOZES, "max_texto": voz.MAX_TEXTO}
+
+
+@app.post("/api/vozes/previa")
+async def previa_voz(texto: str = Form(...), voz_id: str = Form("pf_dora"), velocidade: float = Form(1.0)):
+    """Gera so a fala, pra ouvir antes de juntar."""
+    texto = limpar_texto(texto, voz.MAX_TEXTO)
+    destino = PASTA_VOZES / "previa" / f"{uuid.uuid4().hex}.wav"
+    try:
+        segundos = await asyncio.to_thread(voz.falar, texto, voz_id, velocidade, destino)
+    except voz.ErroDeVoz as e:
+        raise HTTPException(422, str(e)) from e
+    # guarda so as 5 previas mais novas
+    antigas = sorted((destino.parent).glob("*.wav"), key=lambda f: f.stat().st_mtime)[:-5]
+    for f in antigas:
+        f.unlink(missing_ok=True)
+    return {"duracao": segundos, "audio": f"/api/vozes/previa/{destino.stem}"}
+
+
+@app.get("/api/vozes/previa/{id_}")
+async def ouvir_previa(id_: str):
+    arq = PASTA_VOZES / "previa" / f"{id_}.wav"
+    if not _ID.match(id_) or not arq.is_file():
+        raise HTTPException(404, "Prévia não encontrada.")
+    return FileResponse(arq, media_type="audio/wav")
 
 
 app.mount("/", StaticFiles(directory=str(RAIZ / "web"), html=True), name="web")

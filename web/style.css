@@ -215,3 +215,13 @@ output { color: #ffc4e8; text-transform: none; letter-spacing: 0; }
 .continuar select { padding: 7px 8px; font-size: 13px; }
 .chips.mini .chip { padding: 4px 9px; font-size: 12px; }
 .acoes .destaque { border-color: #e873bd; background: var(--metal-botao); color: #fff; }
+/* Narração */
+.narracao { margin: 4px 0 12px; padding: 10px 12px; border: 1px solid var(--borda); border-radius: 10px; background: var(--painel-2); }
+.narracao summary { cursor: pointer; color: #ffc4e8; font-size: 13px; }
+.narracao[open] summary { margin-bottom: 10px; }
+.narracao textarea { background: var(--painel); }
+.ouvir { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ouvir audio { height: 32px; max-width: 100%; }
+.secundario { background: transparent; border: 1px solid #e873bd; color: #ffe3f4; border-radius: 8px; padding: 6px 14px; font: inherit; font-size: 13px; cursor: pointer; }
+.secundario:hover:not(:disabled) { background: rgb(214 19 138 / 18%); }
+.secundario:disabled { opacity: .5; cursor: wait; }

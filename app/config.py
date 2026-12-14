@@ -35,6 +35,11 @@ class Config:
     modelo_unet: str = os.environ.get("PM_MODELO", "Wan2.2-TI2V-5B-Q5_K_M.gguf")
     modelo_texto: str = os.environ.get("PM_TEXTO", "umt5_xxl_fp8_e4m3fn_scaled.safetensors")
     modelo_vae: str = os.environ.get("PM_VAE", "wan2.2_vae.safetensors")
+    base: Path = Path(os.environ.get("PM_BASE", r"D:\PantheraMotion"))
+
+    @property
+    def pasta_voz(self) -> Path:
+        return self.base / "voz"
 
     @property
     def pasta_entradas(self) -> Path:
