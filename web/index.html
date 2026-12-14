@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Panthera Motion</title>
+  <link rel="icon" href="icone-192.png" type="image/png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topo">
+    <div class="marca">
+      <img src="pantera.webp" alt="" width="40" height="40">
+      <div>
+        <h1>Panthera Motion</h1>
+        <p>Sua foto vira vídeo, sem sair do seu computador</p>
+      </div>
+    </div>
+    <div class="status" id="status" role="status" aria-live="polite">
+      <span class="ponto"></span><span id="status-texto">Conectando ao motor…</span>
+    </div>
+  </header>
+
+  <main class="grade">
+    <section class="painel" aria-labelledby="t-nova">
+      <h2 id="t-nova">Nova geração</h2>
+
+      <form id="form" autocomplete="off">
+        <label class="soltar" id="soltar" tabindex="0">
+          <input type="file" id="foto" name="foto" accept="image/png,image/jpeg,image/webp" hidden>
+          <img id="previa" alt="Prévia da foto" hidden>
+          <span class="soltar-texto" id="soltar-texto">
+            <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path d="M12 16V4m0 0-4 4m4-4 4 4M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <strong>Solte a foto aqui</strong>
+            <small>ou clique pra escolher (JPG, PNG ou WEBP)</small>
+          </span>
+        </label>
+
+        <fieldset>
+          <legend>Tema</legend>
+          <div class="chips" id="temas"></div>
+        </fieldset>
+
+        <label class="campo">
+          <span>O que acontece no vídeo</span>
+          <textarea id="prompt" rows="5" maxlength="2000" required placeholder="Escolha um tema acima ou descreva a cena. O modelo entende melhor em inglês."></textarea>
+        </label>
+
+        <div class="duas">
+          <label class="campo"><span>Câmera</span><select id="camera"></select></label>
+          <label class="campo"><span>Estilo</span><select id="estilo"></select></label>
+        </div>
+
+        <fieldset>
+          <legend>Formato</legend>
+          <div class="segmentos" id="formatos"></div>
+        </fieldset>
+        <fieldset>
+          <legend>Qualidade</legend>
+          <div class="segmentos" id="qualidades"></div>
+          <p class="dica" id="dica-qualidade"></p>
+        </fieldset>
+        <fieldset>
+          <legend>Duração</legend>
+          <div class="segmentos" id="duracoes"></div>
+        </fieldset>
+
+        <details class="avancado">
+          <summary>Avançado</summary>
+          <label class="campo">
+            <span>O que evitar (prompt negativo)</span>
+            <textarea id="negativo" rows="3" maxlength="2000"></textarea>
+          </label>
+          <label class="campo">
+            <span>Semente (vazio = aleatória)</span>
+            <input id="semente" inputmode="numeric" pattern="[0-9]*" placeholder="ex.: 42">
+          </label>
+        </details>
+
+        <p class="resumo" id="resumo"></p>
+        <button type="submit" class="botao" id="gerar">Gerar vídeo</button>
+        <p class="erro-form" id="erro-form" role="alert"></p>
+        <p class="privacidade">
+          <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M7 11V8a5 5 0 0 1 10 0v3M6 11h12v9H6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+          A foto e o texto ficam no seu computador. Nada é enviado pra internet.
+        </p>
+      </form>
+    </section>
+
+    <section class="painel" aria-labelledby="t-geracoes">
+      <div class="cabeca">
+        <h2 id="t-geracoes">Gerações</h2>
+        <span class="armazenamento" id="armazenamento"></span>
+      </div>
+      <div id="lista" class="lista"></div>
+      <p class="vazio" id="vazio">Nenhuma geração ainda. Escolha uma foto e um tema pra começar.</p>
+    </section>
+  </main>
+
+  <footer class="rodape">
+    <div class="assinatura">Powered by<b>Mariana BS</b></div>
+  </footer>
+
+  <template id="tpl-card">
+    <article class="card">
+      <div class="midia"></div>
+      <div class="info">
+        <div class="linha1"><span class="selo"></span><span class="tempo"></span></div>
+        <p class="texto"></p>
+        <div class="barra" hidden><div></div></div>
+        <p class="etapa"></p>
+        <p class="detalhes"></p>
+        <div class="acoes"></div>
+      </div>
+    </article>
+  </template>
+
+  <script src="app.js"></script>
+</body>
+</html>
