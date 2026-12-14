@@ -58,11 +58,22 @@ Gerar vídeo é pesado. Numa RTX 4050 de notebook (6 GB):
 
 | Qualidade | Tamanho (16:9) | Uso |
 |---|---|---|
-| Rascunho | 640 × 352 | Testar a ideia e a semente |
-| Padrão | 960 × 544 | Bom para celular |
-| Máxima | 1280 × 704 | Resolução nativa do modelo, bem mais lenta |
+| Rápida | 960 × 544 | Testar a ideia e a semente, bom para celular |
+| Máxima | 1280 × 704 | Resolução nativa do modelo, mais nítida e mais lenta |
 
-Os tempos medidos estão em [Tempos medidos](#tempos-medidos). A dica é gerar em Rascunho até achar a semente boa e depois repetir em qualidade maior com a mesma semente.
+Os tempos medidos estão em [Tempos medidos](#tempos-medidos). A dica é gerar na Rápida até achar a semente boa e depois repetir na Máxima com a mesma semente.
+
+Abaixo de uns 960 px o modelo desmancha a imagem em manchas e listras, por isso não há qualidade menor.
+
+## Vídeos mais longos
+
+Cada cena tem 2, 3 ou 5 segundos, que é o que o modelo faz bem de uma vez. Para ir além, use **Continuar cena**: a próxima cena começa no último quadro da anterior, então a emenda não aparece. Depois, **Juntar cenas** monta tudo num MP4 só, com música e narração opcionais.
+
+Cada tema tem dois tempos: a cena 1 prepara (a fumaça sobe, os olhos brilham) e o Continuar cena sugere o clímax (o feitiço sai da varinha). Ação demais num clipe só faz o efeito engolir a tela.
+
+## Narração em português
+
+Na faixa Juntar cenas dá para escrever um texto que é falado por cima do vídeo, com as vozes Dora, Alex ou Santa do [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) (Apache 2.0). A voz roda no processador, sem disputar a placa de vídeo. Se tiver música, ela abaixa sozinha enquanto a voz fala.
 
 ## Como escrever o que acontece
 
@@ -107,11 +118,20 @@ web/            a tela (HTML, CSS e JavaScript puros)
 
 ## Tempos medidos
 
-Ainda sendo medidos.
+RTX 4050 de notebook (6 GB), 32 GB de RAM, Wan 2.2 TI2V 5B Q5_K_M, PyTorch com CUDA 13:
+
+| Tamanho | Duração | Passos | Tempo |
+|---|---|---|---|
+| 960 × 544 | 2 s | 20 | 4 min 18 s |
+| 960 × 544 | 5 s | 20 | 11 min 27 s |
+| 1280 × 704 | 2 s | 25 | 9 min 10 s |
+
+Juntar duas cenas de 5 s com narração levou 9 segundos.
 
 ## Créditos
 
 - Modelo Wan 2.2 (Apache 2.0), da equipe Wan
+- Voz Kokoro (Apache 2.0) via kokoro-onnx (MIT)
 - ComfyUI (GPL-3.0) e ComfyUI-GGUF (Apache 2.0), usados como programas separados, por HTTP
 - Fonte da assinatura: Mr De Haviland (SIL Open Font License)
 
