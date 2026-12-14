@@ -9,6 +9,8 @@ import sys
 
 
 def main() -> None:
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
     pedido = json.load(sys.stdin)
     import torch
     import torchaudio

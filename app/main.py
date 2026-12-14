@@ -687,7 +687,9 @@ async def criar_montagem(
     primeira = lista[0]["parametros"]
     cenas_ffmpeg = []
     for i, t in enumerate(lista):
-        continua = i > 0 and t.get("pai") == lista[i - 1]["id"]
+        # a versao falada de uma cena conta como a propria cena na emenda
+        anterior = lista[i - 1] if i > 0 else None
+        continua = bool(anterior and t.get("pai") and t["pai"] in (anterior["id"], anterior["parametros"].get("origem")))
         cenas_ffmpeg.append(montagem.Cena(CONFIG.pasta_videos / f"{t['id']}.mp4", t["parametros"]["quadros"], continua,
                                           audio=bool(t["parametros"].get("fala"))))
 

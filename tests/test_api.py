@@ -272,3 +272,35 @@ def test_falar_exige_boca_instalada_e_texto(cliente, monkeypatch):
     assert cliente.post(f"/api/trabalhos/{t['id']}/falar", data={"texto": "Oi.", "voz_id": "x"}).status_code == 422
     pendente = _gerar(cliente).json()
     assert cliente.post(f"/api/trabalhos/{pendente['id']}/falar", data={"texto": "Oi."}).status_code == 409
+
+@pytest.mark.skipif(not main.voz.disponivel(), reason="modelo de voz não instalado")
+def test_juntar_versoes_faladas_emenda_sem_repetir_quadro(cliente, boca_falsa, monkeypatch):
+    t1 = _pronto(cliente)
+    t2 = cliente.post(f"/api/trabalhos/{t1['id']}/continuar", data={"prompt": "she casts the spell"}).json()
+    import subprocess
+    from app import montagem
+    destino = main.CONFIG.pasta_videos / f"{t2['id']}.mp4"
+    subprocess.run([montagem.FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi",
+                    "-i", "color=c=green:s=352x640:r=24", "-frames:v", "49", "-pix_fmt", "yuv420p", str(destino)], check=True)
+    main.banco.atualizar(t2["id"], estado="pronto", video=destino.name)
+    f1 = _esperar(cliente, cliente.post(f"/api/trabalhos/{t1['id']}/falar", data={"texto": "Oi.", "voz_id": "pf_dora"}).json()["id"])
+    f2 = _esperar(cliente, cliente.post(f"/api/trabalhos/{t2['id']}/falar", data={"texto": "Já.", "voz_id": "pf_dora"}).json()["id"])
+    assert f1["estado"] == f2["estado"] == "pronto"
+    capturado = {}
+
+    def juntar_falso(cenas, *a, **k):
+        capturado["cenas"] = cenas
+        return 4.0
+
+    monkeypatch.setattr(main.montagem, "juntar", juntar_falso)
+    r = cliente.post("/api/montagens", data={"cenas": f"{f1['id']},{f2['id']}"})
+    assert r.status_code == 200, r.text
+    _esperar_montagem = lambda: [m for m in cliente.get("/api/montagens").json() if m["id"] == r.json()["id"]][0]
+    import time
+    for _ in range(50):
+        if _esperar_montagem()["estado"] != "montando":
+            break
+        time.sleep(0.1)
+    c1, c2 = capturado["cenas"]
+    assert (c1.pular_primeiro, c1.audio) == (False, True)
+    assert (c2.pular_primeiro, c2.audio) == (True, True)
