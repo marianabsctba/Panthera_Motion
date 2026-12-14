@@ -1,4 +1,4 @@
-﻿# Instala o Panthera Motion: app, motor ComfyUI e o modelo Wan 2.2 5B.
+﻿# Instala o Panthera Motion: app, motor ComfyUI, modelo Wan 2.2 5B, voz e boca sincronizada.
 # Uso: .\install.ps1            (instala em D:\PantheraMotion)
 #      .\install.ps1 -Base E:\PM
 param([string]$Base = "")
@@ -23,7 +23,9 @@ if ($LASTEXITCODE -ne 0) { throw "Precisa do Python 3.12 (py -3.12)." }
 if (-not (Get-Command nvidia-smi -ErrorAction SilentlyContinue)) { throw "Não achei placa NVIDIA (nvidia-smi). O motor local precisa dela." }
 nvidia-smi --query-gpu=name,memory.total --format=csv,noheader
 $disco = (Get-PSDrive ([IO.Path]::GetPathRoot($Base).TrimEnd(':\'))).Free / 1GB
-if ($disco -lt 20) { throw ("Pouco espaço em {0}: {1:N0} GB livres, precisa de uns 20 GB." -f $Base, $disco) }
+if ($disco -lt 30) { throw ("Pouco espaço em {0}: {1:N0} GB livres, precisa de uns 30 GB." -f $Base, $disco) }
+# sem cache do pip: os instaladores do PyTorch ocupam uns 8 GB e nao servem depois
+$env:PIP_NO_CACHE_DIR = "1"
 
 Passo "App (ambiente Python leve)"
 if (-not (Test-Path $AppPy)) { & py -3.12 -m venv (Join-Path $Raiz ".venv") }
@@ -36,7 +38,7 @@ if (-not (Test-Path $Comfy)) { git clone --depth 1 https://github.com/comfyanony
 $gguf = Join-Path $Comfy "custom_nodes\ComfyUI-GGUF"
 if (-not (Test-Path $gguf)) { git clone --depth 1 https://github.com/city96/ComfyUI-GGUF.git $gguf }
 if (-not (Test-Path $ComfyPy)) { & py -3.12 -m venv (Join-Path $Base "venv") }
-$env:PIP_CACHE_DIR = Join-Path $Base "pip-cache"
+
 & $ComfyPy -m pip install -q --upgrade pip
 & $ComfyPy -m pip install -q torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu130
 & $ComfyPy -m pip install -q -r (Join-Path $Comfy "requirements.txt")
@@ -70,6 +72,61 @@ foreach ($nome in @("kokoro-v1.0.onnx", "voices-v1.0.bin")) {
     if (Test-Path $destino) { Write-Host "  já existe: $nome"; continue }
     curl.exe -L --fail --retry 5 -o $destino "$k/$nome"
     if ($LASTEXITCODE -ne 0) { throw "Falha ao baixar $nome" }
+}
+
+Passo "Boca sincronizada (MuseTalk 1.5, uns 9 GB com o ambiente)"
+# O MuseTalk precisa de PyTorch 2.0 e da familia mmcv, por isso tem ambiente proprio (Python 3.10).
+& py -3.10 -c "import sys" 2>$null
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "  Pulei: precisa do Python 3.10 (py -3.10). O resto do app funciona sem a boca." -ForegroundColor Yellow
+} else {
+    $muse = Join-Path $Base "MuseTalk"
+    if (-not (Test-Path $muse)) {
+        git clone https://github.com/TMElyralab/MuseTalk.git $muse
+        git -C $muse checkout -q c7513c27150a86d8c11222a5058940269fd06196
+    }
+    $musePy = Join-Path $Base "venv-musetalk\Scripts\python.exe"
+    if (-not (Test-Path $musePy)) { & py -3.10 -m venv (Join-Path $Base "venv-musetalk") }
+    # trava as versoes: sem isso alguma dependencia puxa um PyTorch novo e quebra o mmcv
+    $trava = Join-Path $Base "musetalk-trava.txt"
+    Set-Content $trava "torch==2.0.1+cu118`ntorchvision==0.15.2+cu118`ntorchaudio==2.0.2+cu118`nnumpy==1.23.5`nsetuptools<70" -Encoding ascii
+    $cu118 = "https://download.pytorch.org/whl/cu118"
+    & $musePy -m pip install -q --upgrade "pip<25" "setuptools<70" wheel
+    & $musePy -m pip install -q torch==2.0.1+cu118 torchvision==0.15.2+cu118 torchaudio==2.0.2+cu118 --index-url $cu118
+    & $musePy -m pip install -q -c $trava --extra-index-url $cu118 diffusers==0.30.2 accelerate==0.28.0 numpy==1.23.5 `
+        opencv-python==4.9.0.80 soundfile==0.12.1 transformers==4.39.2 huggingface_hub==0.30.2 librosa==0.11.0 `
+        einops==0.8.1 "imageio[ffmpeg]" omegaconf ffmpeg-python moviepy requests mmengine
+    & $musePy -m pip install -q -c $trava --extra-index-url $cu118 "mmcv==2.0.1" -f https://download.openmmlab.com/mmcv/dist/cu118/torch2.0.0/index.html
+    & $musePy -m pip install -q -c $trava --extra-index-url $cu118 "mmdet==3.1.0" "mmpose==1.1.0"
+    & $musePy -c "import torch, mmcv, mmpose; from mmcv.ops import nms; assert torch.cuda.is_available(), 'CUDA não disponível'"
+    if ($LASTEXITCODE -ne 0) { throw "O ambiente do MuseTalk não ficou certo." }
+
+    $pesos = @(
+        @("TMElyralab/MuseTalk", "musetalkV15/unet.pth", 3400074924),
+        @("TMElyralab/MuseTalk", "musetalkV15/musetalk.json", 0),
+        @("stabilityai/sd-vae-ft-mse", "config.json", 0, "sd-vae"),
+        @("stabilityai/sd-vae-ft-mse", "diffusion_pytorch_model.bin", 334707217, "sd-vae"),
+        @("openai/whisper-tiny", "config.json", 0, "whisper"),
+        @("openai/whisper-tiny", "pytorch_model.bin", 151095027, "whisper"),
+        @("openai/whisper-tiny", "preprocessor_config.json", 0, "whisper"),
+        @("yzd-v/DWPose", "dw-ll_ucoco_384.pth", 406878486, "dwpose"),
+        @("ManyOtherFunctions/face-parse-bisent", "79999_iter.pth", 53289463, "face-parse-bisent"),
+        @("ManyOtherFunctions/face-parse-bisent", "resnet18-5c106cde.pth", 46827520, "face-parse-bisent")
+    )
+    foreach ($a in $pesos) {
+        $rel = if ($a.Count -gt 3) { "$($a[3])\$($a[1])" } else { $a[1] -replace "/", "\" }
+        $destino = Join-Path $muse "models\$rel"
+        New-Item -ItemType Directory -Force (Split-Path $destino) | Out-Null
+        if ((Test-Path $destino) -and ($a[2] -eq 0 -or (Get-Item $destino).Length -eq $a[2])) { Write-Host "  já existe: $rel"; continue }
+        Write-Host "  baixando: $rel"
+        curl.exe -L --fail --retry 5 -C - -o $destino "$hf/$($a[0])/resolve/main/$($a[1])"
+        if ($LASTEXITCODE -ne 0) { throw "Falha ao baixar $rel" }
+    }
+    # o MuseTalk chama "ffmpeg" pelo nome: usa o mesmo FFmpeg do app
+    $pastaFf = Join-Path $Base "ffmpeg"
+    New-Item -ItemType Directory -Force $pastaFf | Out-Null
+    $ff = & $AppPy -c "import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())"
+    Copy-Item $ff (Join-Path $pastaFf "ffmpeg.exe") -Force
 }
 
 New-Item -ItemType Directory -Force (Join-Path $Raiz "dados") | Out-Null

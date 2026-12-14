@@ -74,6 +74,7 @@ class Cena:
     video: Path
     quadros: int
     pular_primeiro: bool  # a cena continua a anterior: o 1o quadro repete o ultimo dela
+    audio: bool = False  # cena falada: o audio dela entra no video montado
 
 
 def juntar(cenas: list[Cena], largura: int, altura: int, destino: Path,
@@ -81,7 +82,8 @@ def juntar(cenas: list[Cena], largura: int, altura: int, destino: Path,
            narracao: Path | None = None, atraso: float = 0.5, volume_narracao: float = 1.0) -> float:
     """Junta as cenas num MP4 so, com musica e narracao opcionais. Devolve a duracao em segundos.
 
-    Com musica e narracao juntas, a musica abaixa sozinha enquanto a voz fala (sidechain).
+    A fala das cenas faladas entra junto. Com musica e voz (narracao ou cena
+    falada), a musica abaixa sozinha enquanto a voz fala (sidechain).
     """
     if not cenas:
         raise ErroDeVideo("Escolha pelo menos uma cena.")
@@ -100,6 +102,19 @@ def juntar(cenas: list[Cena], largura: int, altura: int, destino: Path,
         )
     filtros.append("".join(f"[v{i}]" for i in range(len(cenas))) + f"concat=n={len(cenas)}:v=1:a=0[v]")
     total = total_quadros / FPS
+    vozes: list[str] = []
+    if any(c.audio for c in cenas):
+        # cada cena vira um trecho de audio do tamanho exato dela (silencio se nao fala)
+        for i, c in enumerate(cenas):
+            inicio = 1 if c.pular_primeiro else 0
+            d = max(c.quadros - inicio, 1) / FPS
+            if c.audio:
+                filtros.append(f"[{i}:a]aformat=sample_rates=48000:channel_layouts=stereo,"
+                               f"atrim=start={inicio / FPS:.4f},asetpts=PTS-STARTPTS,apad,atrim=0:{d:.4f}[a{i}]")
+            else:
+                filtros.append(f"anullsrc=r=48000:cl=stereo,atrim=0:{d:.4f}[a{i}]")
+        filtros.append("".join(f"[a{i}]" for i in range(len(cenas))) + f"concat=n={len(cenas)}:v=0:a=1[falas]")
+        vozes.append("[falas]")
 
     mapa = ["-map", "[v]"]
     proxima = len(cenas)
@@ -127,8 +142,14 @@ def juntar(cenas: list[Cena], largura: int, altura: int, destino: Path,
         ms = int(atraso * 1000)
         filtros.append(
             f"[{proxima}:a]aformat=sample_rates=48000:channel_layouts=stereo,adelay={ms}|{ms},"
-            f"volume={max(0.0, min(volume_narracao, 2.0)):.2f},apad,atrim=0:{total:.3f}[voz]"
+            f"volume={max(0.0, min(volume_narracao, 2.0)):.2f},apad,atrim=0:{total:.3f}[narr]"
         )
+        vozes.append("[narr]")
+    if len(vozes) > 1:
+        filtros.append("".join(vozes) + f"amix=inputs={len(vozes)}:duration=first:normalize=0[voz]")
+        rotulo_voz = "[voz]"
+    elif vozes:
+        filtros.append(f"{vozes[0]}anull[voz]")
         rotulo_voz = "[voz]"
     if rotulo_musica and rotulo_voz:
         filtros.append("[voz]asplit=2[voz1][voz2]")

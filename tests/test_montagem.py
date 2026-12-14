@@ -74,3 +74,34 @@ def test_juntar_vazio():
 ])
 def test_assinatura_de_audio(dados, nome, ok):
     assert montagem.audio_parece_valido(dados, nome) is ok
+
+
+def _video_com_som(caminho, quadros=49):
+    subprocess.run(
+        [montagem.FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi",
+         "-i", "color=c=blue:s=352x640:r=24", "-f", "lavfi", "-i", "sine=frequency=300:duration=5",
+         "-frames:v", str(quadros), "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(caminho)],
+        check=True,
+    )
+    return caminho
+
+
+def test_juntar_mantem_a_fala_da_cena_falada(tmp_path):
+    a = _video(tmp_path / "a.mp4", "red")
+    b = _video_com_som(tmp_path / "b.mp4")
+    m = _musica(tmp_path / "m.wav")
+    destino = tmp_path / "final.mp4"
+    total = montagem.juntar(
+        [montagem.Cena(a, 49, False), montagem.Cena(b, 49, True, audio=True)], 352, 640, destino, musica=m,
+    )
+    assert montagem.tem_audio(destino)
+    assert montagem.duracao(destino) == pytest.approx(total, abs=0.15)
+
+
+def test_juntar_so_com_cena_falada_e_narracao(tmp_path):
+    b = _video_com_som(tmp_path / "b.mp4")
+    voz = _musica(tmp_path / "voz.wav", segundos=1)
+    destino = tmp_path / "final.mp4"
+    total = montagem.juntar([montagem.Cena(b, 49, False, audio=True)], 352, 640, destino, narracao=voz, atraso=0.2)
+    assert montagem.tem_audio(destino)
+    assert montagem.duracao(destino) == pytest.approx(total, abs=0.15)

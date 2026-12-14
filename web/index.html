@@ -182,6 +182,25 @@
           </div>
           <p class="erro-form" role="alert"></p>
         </form>
+        <form class="falar" hidden>
+          <label class="campo">
+            <span>O que o personagem fala</span>
+            <textarea rows="3" maxlength="1500" required placeholder="ex.: Eu sou a Panthera. Ninguém atravessa este castelo."></textarea>
+          </label>
+          <div class="duas">
+            <select class="falar-voz" aria-label="Voz"></select>
+            <label class="campo">
+              <span>Começa em: <output class="falar-atraso-valor">0,3 s</output></span>
+              <input type="range" class="falar-atraso" min="0" max="30" value="3">
+            </label>
+          </div>
+          <p class="dica">A fala precisa caber na cena. O rosto deve aparecer de frente.</p>
+          <div class="acoes">
+            <button type="submit" class="destaque">Fazer falar</button>
+            <button type="button" class="fechar">Fechar</button>
+          </div>
+          <p class="erro-form" role="alert"></p>
+        </form>
       </div>
     </article>
   </template>

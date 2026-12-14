@@ -15,6 +15,8 @@ Tudo acontece no seu computador. A foto e o texto não vão para a internet.
 | App | Tela no navegador e servidor em Python (FastAPI) | `127.0.0.1:8420` |
 | Motor | [ComfyUI](https://github.com/comfyanonymous/ComfyUI) com o nó [ComfyUI-GGUF](https://github.com/city96/ComfyUI-GGUF) | `127.0.0.1:8188`, sem acesso à internet (`--offline`) |
 | Modelo | [Wan 2.2 TI2V 5B](https://huggingface.co/Wan-AI/Wan2.2-TI2V-5B) comprimido em GGUF (Q5_K_M) | Placa de vídeo NVIDIA |
+| Voz | [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) em ONNX | Processador |
+| Boca | [MuseTalk 1.5](https://github.com/TMElyralab/MuseTalk), com ambiente Python próprio | Placa de vídeo NVIDIA |
 
 A internet só é usada na instalação, para baixar o motor e os modelos.
 
@@ -23,8 +25,9 @@ A internet só é usada na instalação, para baixar o motor e os modelos.
 - Windows 10 ou 11
 - Placa NVIDIA com 6 GB de memória de vídeo ou mais, com driver 580 ou mais novo (CUDA 13)
 - 16 GB de RAM (32 GB é melhor)
-- Uns 20 GB livres em disco
+- Uns 30 GB livres em disco
 - [Python 3.12](https://www.python.org) e [Git](https://git-scm.com)
+- [Python 3.10](https://www.python.org/downloads/release/python-31011/), só para o personagem falar (o MuseTalk precisa dele). Sem ele, o resto funciona.
 
 ## Instalar e usar
 
@@ -74,6 +77,15 @@ Cada tema tem dois tempos: a cena 1 prepara (a fumaça sobe, os olhos brilham) e
 ## Narração em português
 
 Na faixa Juntar cenas dá para escrever um texto que é falado por cima do vídeo, com as vozes Dora, Alex ou Santa do [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) (Apache 2.0). A voz roda no processador, sem disputar a placa de vídeo. Se tiver música, ela abaixa sozinha enquanto a voz fala.
+
+## Personagem falando
+
+Num vídeo pronto, **Fazer falar** cria uma versão em que o personagem fala o texto que você escreveu, com a boca sincronizada. A voz é gerada do texto (Kokoro) e o [MuseTalk 1.5](https://github.com/TMElyralab/MuseTalk) (MIT) mexe só a região da boca, quadro a quadro, mantendo o resto do vídeo.
+
+- O rosto precisa aparecer de frente e sem nada cobrindo a boca.
+- A fala tem que caber na cena. Antes e depois dela, a boca fica fechada.
+- A versão falada ocupa o lugar da cena original no **Juntar cenas**, e a fala entra no vídeo montado. Se tiver música, ela abaixa enquanto o personagem fala.
+- A boca usa a placa de vídeo, então a fala espera as gerações em andamento terminarem.
 
 ## Como escrever o que acontece
 
@@ -126,12 +138,13 @@ RTX 4050 de notebook (6 GB), 32 GB de RAM, Wan 2.2 TI2V 5B Q5_K_M, PyTorch com C
 | 960 × 544 | 5 s | 20 | 11 min 27 s |
 | 1280 × 704 | 2 s | 25 | 9 min 10 s |
 
-Juntar duas cenas de 5 s com narração levou 9 segundos.
+Juntar duas cenas de 5 s com narração levou 9 segundos. Fazer falar uma cena de 5 s levou de 2 a 4 minutos.
 
 ## Créditos
 
 - Modelo Wan 2.2 (Apache 2.0), da equipe Wan
 - Voz Kokoro (Apache 2.0) via kokoro-onnx (MIT)
+- Boca sincronizada MuseTalk 1.5 (MIT), com Whisper tiny (MIT), SD VAE ft-mse (MIT), DWPose (Apache 2.0) e face-parsing BiSeNet (MIT), usado como programa separado
 - ComfyUI (GPL-3.0) e ComfyUI-GGUF (Apache 2.0), usados como programas separados, por HTTP
 - Fonte da assinatura: Mr De Haviland (SIL Open Font License)
 

@@ -17,7 +17,7 @@ from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, imagem, montagem, presets, voz, workflow
+from . import __version__, fala, imagem, montagem, presets, voz, workflow
 from .comfy import Comfy, ComfyErro, ComfyIndisponivel, erro_do_historico, video_da_saida
 from .config import CONFIG, RAIZ
 from .db import ESTADOS_FINAIS, Banco
@@ -189,7 +189,9 @@ async def ciclo(app: FastAPI):
     # trabalhos que nunca chegaram ao motor (app fechado no meio) viram erro
     for t in banco.pendentes():
         if not t.get("prompt_id"):
-            banco.atualizar(t["id"], estado="erro", etapa=None, erro="O app foi fechado antes de enviar ao motor.")
+            erro = ("O app foi fechado enquanto fazia a fala. Faça falar de novo." if t["parametros"].get("fala")
+                    else "O app foi fechado antes de enviar ao motor.")
+            banco.atualizar(t["id"], estado="erro", etapa=None, erro=erro)
     for m in banco.listar_montagens(500):
         if m["estado"] == "montando":
             banco.atualizar_montagem(m["id"], "erro", erro="O app foi fechado enquanto juntava. Junte de novo.")
@@ -263,6 +265,7 @@ def _publico(t: dict) -> dict:
         "tempo_geracao": duracao,
         "video": f"/api/trabalhos/{t['id']}/video" if t.get("video") else None,
         "foto": f"/api/trabalhos/{t['id']}/foto",
+        "fala": {k: p["fala"][k] for k in ("texto", "voz") if k in p["fala"]} if p.get("fala") else None,
         "parametros": {k: p[k] for k in ("prompt", "negativo", "formato", "qualidade", "duracao", "semente", "largura", "altura", "passos", "tema", "camera", "estilo") if k in p},
     }
 
@@ -381,6 +384,8 @@ async def repetir(id_: str, request: Request):
     corpo = {}
     if request.headers.get("content-type", "").startswith("application/json"):
         corpo = await request.json()
+    if t["parametros"].get("fala"):
+        raise HTTPException(409, "Este vídeo é uma fala. Para refazer, use “Fazer falar” no vídeo original.")
     origem = CONFIG.pasta_entradas / f"{t['id']}.png"
     if not origem.exists():
         raise HTTPException(410, "A foto original desta geração não existe mais.")
@@ -489,6 +494,85 @@ async def continuar(
     return _publico(banco.obter(novo))
 
 
+# ---------------------------------------------------------------- fala (boca sincronizada)
+
+_tarefas_fala: set[asyncio.Task] = set()
+
+
+async def _executar_fala(id_: str, video: Path, duracao_video: float, cfg: dict) -> None:
+    temp = CONFIG.dados / "temp" / id_
+    try:
+        banco.atualizar(id_, estado="gerando", etapa="Gerando a voz", inicio_geracao=time.time())
+        bruto = temp / "voz.wav"
+        await asyncio.to_thread(voz.falar, cfg["texto"], cfg["voz"], cfg["velocidade"], bruto)
+        audio = temp / "fala.wav"
+        await asyncio.to_thread(fala.preparar_audio, bruto, cfg["atraso"], duracao_video, audio)
+        # a boca usa a placa de video: espera a fila do motor esvaziar
+        while True:
+            try:
+                rodando, aguardando = await comfy.fila()
+            except ComfyIndisponivel:
+                break  # motor desligado: a placa esta livre
+            if not rodando and not aguardando:
+                break
+            banco.atualizar(id_, etapa="Esperando a placa de vídeo")
+            await asyncio.sleep(3)
+        banco.atualizar(id_, etapa="Mexendo a boca")
+        destino = CONFIG.pasta_videos / f"{id_}.mp4"
+        # a pasta de trabalho do MuseTalk fica separada da do audio
+        await asyncio.to_thread(fala.sincronizar, video, audio, destino, temp / "musetalk")
+        banco.atualizar(id_, estado="pronto", etapa=None, progresso=1.0, video=destino.name, fim_geracao=time.time())
+    except (fala.ErroDeFala, voz.ErroDeVoz, montagem.ErroDeVideo) as e:
+        banco.atualizar(id_, estado="erro", etapa=None, erro=str(e), fim_geracao=time.time())
+    except Exception:  # noqa: BLE001
+        log.exception("falha na fala")
+        banco.atualizar(id_, estado="erro", etapa=None, erro="Falha inesperada ao fazer falar.", fim_geracao=time.time())
+    finally:
+        shutil.rmtree(temp, ignore_errors=True)
+
+
+@app.post("/api/trabalhos/{id_}/falar")
+async def falar(
+    id_: str,
+    texto: str = Form(...),
+    voz_id: str = Form("pf_dora"),
+    velocidade: float = Form(1.0),
+    atraso: float = Form(0.3),
+):
+    """Novo video igual a este, com o personagem falando o texto."""
+    t = _trabalho_ou_404(id_)
+    arq = CONFIG.pasta_videos / f"{t['id']}.mp4"
+    if t["estado"] != "pronto" or not arq.is_file():
+        raise HTTPException(409, "Só dá pra fazer falar um vídeo que já está pronto.")
+    if t["parametros"].get("fala"):
+        raise HTTPException(409, "Este vídeo já fala. Use “Fazer falar” no vídeo original.")
+    if not fala.disponivel():
+        raise HTTPException(503, "A boca sincronizada não está instalada. Rode o install.ps1.")
+    if not voz.disponivel():
+        raise HTTPException(503, "O modelo de voz não está instalado. Rode o install.ps1.")
+    texto = limpar_texto(texto, voz.MAX_TEXTO)
+    if not texto:
+        raise HTTPException(422, "Escreva o que o personagem fala.")
+    if voz_id not in {v["id"] for v in voz.VOZES}:
+        raise HTTPException(422, "Voz inválida.")
+    _checar_espaco()
+    cfg = {"texto": texto, "voz": voz_id, "velocidade": max(0.6, min(velocidade, 1.5)),
+           "atraso": max(0.0, min(atraso, 10.0))}
+    p = {**t["parametros"], "fala": cfg, "origem": t["id"]}
+    novo = uuid.uuid4().hex
+    origem_foto = CONFIG.pasta_entradas / f"{t['id']}.png"
+    if origem_foto.is_file():
+        await asyncio.to_thread(shutil.copyfile, origem_foto, CONFIG.pasta_entradas / f"{novo}.png")
+    # mesma posicao na sequencia: a versao falada substitui a cena original ao juntar
+    banco.criar(novo, p, pai=t.get("pai"))
+    banco.atualizar(novo, estado="gerando", etapa="Na fila da fala")
+    duracao_video = t["parametros"]["quadros"] / presets.FPS
+    tarefa = asyncio.create_task(_executar_fala(novo, arq, duracao_video, cfg))
+    _tarefas_fala.add(tarefa)
+    tarefa.add_done_callback(_tarefas_fala.discard)
+    return _publico(banco.obter(novo))
+
+
 # ---------------------------------------------------------------- montagens
 
 PASTA_MONTAGENS = CONFIG.dados / "montagens"
@@ -586,7 +670,8 @@ async def criar_montagem(
     cenas_ffmpeg = []
     for i, t in enumerate(lista):
         continua = i > 0 and t.get("pai") == lista[i - 1]["id"]
-        cenas_ffmpeg.append(montagem.Cena(CONFIG.pasta_videos / f"{t['id']}.mp4", t["parametros"]["quadros"], continua))
+        cenas_ffmpeg.append(montagem.Cena(CONFIG.pasta_videos / f"{t['id']}.mp4", t["parametros"]["quadros"], continua,
+                                          audio=bool(t["parametros"].get("fala"))))
 
     banco.criar_montagem(id_, ids, caminho_musica.name if caminho_musica else None)
     tarefa = asyncio.create_task(_executar_montagem(
@@ -638,7 +723,7 @@ async def apagar_montagem(id_: str):
 
 @app.get("/api/vozes")
 async def vozes():
-    return {"disponivel": voz.disponivel(), "vozes": voz.VOZES, "max_texto": voz.MAX_TEXTO}
+    return {"disponivel": voz.disponivel(), "boca": fala.disponivel(), "vozes": voz.VOZES, "max_texto": voz.MAX_TEXTO}
 
 
 @app.post("/api/vozes/previa")

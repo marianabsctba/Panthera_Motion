@@ -211,8 +211,8 @@ output { color: #ffc4e8; text-transform: none; letter-spacing: 0; }
 /* Cena encadeada */
 .selo-cena { font-size: 11px; padding: 3px 8px; border-radius: 6px; margin-left: 6px; color: #ffe3f4; background: linear-gradient(90deg, #7d1257, #c2237f); }
 .card.na-fila { border-color: #e873bd; box-shadow: 0 0 0 1px #e873bd inset; }
-.continuar { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; padding-top: 10px; border-top: 1px solid var(--borda); }
-.continuar select { padding: 7px 8px; font-size: 13px; }
+.continuar, .falar { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; padding-top: 10px; border-top: 1px solid var(--borda); }
+.continuar select, .falar select { padding: 7px 8px; font-size: 13px; }
 .chips.mini .chip { padding: 4px 9px; font-size: 12px; }
 .acoes .destaque { border-color: #e873bd; background: var(--metal-botao); color: #fff; }
 /* Narração */
@@ -225,3 +225,4 @@ output { color: #ffc4e8; text-transform: none; letter-spacing: 0; }
 .secundario { background: transparent; border: 1px solid #e873bd; color: #ffe3f4; border-radius: 8px; padding: 6px 14px; font: inherit; font-size: 13px; cursor: pointer; }
 .secundario:hover:not(:disabled) { background: rgb(214 19 138 / 18%); }
 .secundario:disabled { opacity: .5; cursor: wait; }
+.falar .duas { align-items: end; }

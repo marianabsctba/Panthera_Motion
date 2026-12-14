@@ -1,7 +1,7 @@
 "use strict";
 
 const $ = (s) => document.querySelector(s);
-const estado = { formato: "16:9", qualidade: "rapida", duracao: 2, tema: "", catalogo: null, arquivo: null, juntar: [] };
+const estado = { formato: "16:9", qualidade: "rapida", duracao: 2, tema: "", catalogo: null, arquivo: null, juntar: [], vozes: [], boca: false };
 
 const ROTULO_ESTADO = {
   fila: "Na fila", gerando: "Gerando", baixando: "Finalizando",
@@ -152,7 +152,46 @@ function montarCard(t) {
   card.dataset.id = t.id;
   card.dataset.chave = "";
   ligarContinuar(card);
+  ligarFalar(card);
   return card;
+}
+
+// ---------- fazer falar ----------
+function ligarFalar(card) {
+  const form = card.querySelector("form.falar");
+  const sel = form.querySelector(".falar-voz");
+  for (const v of estado.vozes) sel.append(el("option", { value: v.id }, v.rotulo));
+  const atraso = form.querySelector(".falar-atraso");
+  atraso.addEventListener("input", () => { form.querySelector(".falar-atraso-valor").textContent = `${virgula(atraso.value / 10, 1)} s`; });
+  form.querySelector(".fechar").addEventListener("click", () => { form.hidden = true; });
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const erro = form.querySelector(".erro-form");
+    erro.textContent = "";
+    const fd = new FormData();
+    fd.append("texto", form.querySelector("textarea").value);
+    fd.append("voz_id", sel.value);
+    fd.append("atraso", String(atraso.value / 10));
+    const botao = form.querySelector("button[type=submit]");
+    botao.disabled = true;
+    try {
+      await api(`/api/trabalhos/${card.dataset.id}/falar`, { method: "POST", body: fd });
+      form.hidden = true;
+      form.querySelector("textarea").value = "";
+      await atualizarLista();
+    } catch (err) {
+      erro.textContent = err.message;
+    } finally {
+      botao.disabled = false;
+    }
+  });
+}
+
+function abrirFalar(card) {
+  card.querySelector("form.continuar").hidden = true;
+  const form = card.querySelector("form.falar");
+  form.hidden = false;
+  form.querySelector("textarea").focus();
 }
 
 // ---------- continuar cena ----------
@@ -194,6 +233,7 @@ function ligarContinuar(card) {
 }
 
 function abrirContinuar(card) {
+  card.querySelector("form.falar").hidden = true;
   const form = card.querySelector("form.continuar");
   form.hidden = false;
   form.querySelector("textarea").focus();
@@ -349,7 +389,8 @@ function preencherCard(card, t) {
   midia.style.aspectRatio = `${p.largura} / ${p.altura}`;
   if (t.estado === "pronto" && t.video) {
     if (estadoAnterior !== "pronto") {
-      midia.replaceChildren(el("video", { src: t.video, controls: "", loop: "", muted: "", playsinline: "", preload: "metadata", poster: t.foto }));
+      // video falado toca com som; os outros ficam mudos (nao tem audio)
+      midia.replaceChildren(el("video", { src: t.video, controls: "", loop: t.fala ? null : "", muted: t.fala ? null : "", playsinline: "", preload: "metadata", poster: t.foto }));
     }
   } else if (!midia.querySelector("img")) {
     midia.replaceChildren(el("img", { src: t.foto, alt: "Foto de origem", class: "esperando", loading: "lazy" }));
@@ -358,11 +399,13 @@ function preencherCard(card, t) {
   const selo = card.querySelector(".selo");
   selo.className = `selo ${t.estado}`;
   selo.textContent = ROTULO_ESTADO[t.estado] || t.estado;
+  card.querySelectorAll(".selo-cena").forEach((s) => s.remove());
+  if (t.fala) selo.after(el("span", { class: "selo-cena" }, "Falando"));
   if (t.cena > 1) selo.after(el("span", { class: "selo-cena" }, `Cena ${t.cena}`));
-  card.querySelectorAll(".selo-cena").forEach((s, i, todos) => { if (i < todos.length - 1 || t.cena <= 1) s.remove(); });
   card.querySelector(".tempo").textContent = t.tempo_geracao != null ? formatarTempo(t.tempo_geracao) : "";
-  card.querySelector(".texto").textContent = p.prompt;
-  card.querySelector(".texto").title = p.prompt;
+  const texto = t.fala ? `Fala: “${t.fala.texto}”` : p.prompt;
+  card.querySelector(".texto").textContent = texto;
+  card.querySelector(".texto").title = texto;
 
   const ativo = ["fila", "gerando", "baixando"].includes(t.estado);
   const barra = card.querySelector(".barra");
@@ -392,11 +435,13 @@ function preencherCard(card, t) {
     acoes.append(el("button", { type: "button", class: "botao-juntar", onclick: () => alternarJuntar(t.id) },
       estado.juntar.includes(t.id) ? "Tirar da junção" : "Juntar"));
     if (t.cena > 1) acoes.append(el("button", { type: "button", onclick: () => juntarSequencia(t.id) }, "Juntar a sequência"));
+    if (!t.fala && estado.boca) acoes.append(el("button", { type: "button", onclick: () => abrirFalar(card) }, "Fazer falar"));
   }
   if (ativo) {
-    acoes.append(el("button", { type: "button", onclick: () => acao(`/api/trabalhos/${t.id}/cancelar`, "POST") }, "Cancelar"));
+    // a fala nao passa pelo motor: nao tem como cancelar no meio
+    if (!t.fala) acoes.append(el("button", { type: "button", onclick: () => acao(`/api/trabalhos/${t.id}/cancelar`, "POST") }, "Cancelar"));
   } else {
-    acoes.append(el("button", { type: "button", onclick: () => acao(`/api/trabalhos/${t.id}/repetir`, "POST") }, "Gerar de novo"));
+    if (!t.fala) acoes.append(el("button", { type: "button", onclick: () => acao(`/api/trabalhos/${t.id}/repetir`, "POST") }, "Gerar de novo"));
     acoes.append(el("button", { type: "button", class: "perigo", onclick: () => apagar(t.id) }, "Apagar"));
   }
 }
@@ -468,6 +513,8 @@ async function carregarVozes() {
   const v = await api("/api/vozes");
   const bloco = $("#bloco-narracao");
   if (!v.disponivel) { bloco.hidden = true; return; }
+  estado.vozes = v.vozes;
+  estado.boca = v.boca;
   for (const voz of v.vozes) $("#narracao-voz").append(el("option", { value: voz.id }, voz.rotulo));
 }
 
@@ -502,9 +549,8 @@ async function ouvirNarracao() {
 }
 
 $("#ouvir-narracao").addEventListener("click", ouvirNarracao);
-$("#narracao-velocidade").addEventListener("input", (e) => { $("#velocidade-valor").textContent = `×`; });
-$("#narracao-atraso").addEventListener("input", (e) => { $("#atraso-valor").textContent = ` s`; });
-carregarVozes().catch(() => { $("#bloco-narracao").hidden = true; });
+$("#narracao-velocidade").addEventListener("input", (e) => { $("#velocidade-valor").textContent = `${virgula(e.target.value / 100, 2)}×`; });
+$("#narracao-atraso").addEventListener("input", (e) => { $("#atraso-valor").textContent = `${virgula(e.target.value / 10, 1)} s`; });
 
 ligarSoltar();
 $("#form").addEventListener("submit", enviar);
@@ -512,8 +558,10 @@ $("#botao-juntar").addEventListener("click", juntar);
 $("#limpar-juntar").addEventListener("click", () => { estado.juntar = []; desenharJuntar(); });
 $("#volume").addEventListener("input", (e) => { $("#volume-valor").textContent = `${e.target.value}%`; });
 $("#fade").addEventListener("input", (e) => { $("#fade-valor").textContent = `${e.target.value} s`; });
-carregarCatalogo()
-  .catch((e) => { $("#erro-form").textContent = e.message; })
-  .finally(ciclo);
+// vozes antes da lista: os cartoes usam a lista de vozes no "Fazer falar"
+Promise.all([
+  carregarCatalogo().catch((e) => { $("#erro-form").textContent = e.message; }),
+  carregarVozes().catch(() => { $("#bloco-narracao").hidden = true; }),
+]).finally(ciclo);
 atualizarEstado();
 setInterval(atualizarEstado, 10000);

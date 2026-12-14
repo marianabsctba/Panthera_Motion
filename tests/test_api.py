@@ -198,3 +198,77 @@ def test_juntar_recusa_musica_falsa(cliente):
 def test_juntar_recusa_cena_que_nao_esta_pronta(cliente):
     t = _gerar(cliente).json()
     assert cliente.post("/api/montagens", data={"cenas": t["id"]}).status_code == 409
+
+# ---------------------------------------------------------------- fazer falar
+
+def _esperar(cliente, id_, limite=60):
+    import time
+    fim = time.time() + limite
+    while time.time() < fim:
+        t = cliente.get(f"/api/trabalhos/{id_}").json()
+        if t["estado"] in ("pronto", "erro"):
+            return t
+        time.sleep(0.3)
+    raise AssertionError("a fala não terminou")
+
+
+@pytest.fixture()
+def boca_falsa(monkeypatch):
+    """Troca so o MuseTalk: copia o video e poe o audio, com FFmpeg de verdade."""
+    import subprocess
+    from app import montagem
+    chamadas = []
+
+    def sincronizar(video, audio, destino, pasta_temp):
+        chamadas.append((video, montagem.duracao(audio)))
+        subprocess.run([montagem.FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-i", str(video), "-i", str(audio),
+                        "-c:v", "copy", "-c:a", "aac", "-shortest", str(destino)], check=True)
+
+    monkeypatch.setattr(main.fala, "disponivel", lambda: True)
+    monkeypatch.setattr(main.fala, "sincronizar", sincronizar)
+    return chamadas
+
+
+@pytest.mark.skipif(not main.voz.disponivel(), reason="modelo de voz não instalado")
+def test_fazer_falar_cria_versao_falada(cliente, boca_falsa):
+    from app import montagem
+    t = _pronto(cliente)
+    r = cliente.post(f"/api/trabalhos/{t['id']}/falar", data={"texto": "Oi.", "voz_id": "pf_dora", "atraso": "0.2"})
+    assert r.status_code == 200, r.text
+    novo = _esperar(cliente, r.json()["id"])
+    assert novo["estado"] == "pronto", novo["erro"]
+    assert novo["fala"] == {"texto": "Oi.", "voz": "pf_dora"}
+    assert novo["pai"] == t["pai"] and novo["cena"] == t["cena"]
+    video, segundos = boca_falsa[0]
+    assert video.name == f"{t['id']}.mp4"
+    # o audio vai do tamanho exato da cena, com silencio depois da fala
+    assert segundos == pytest.approx(49 / 24, abs=0.05)
+    assert not (main.CONFIG.dados / "temp" / novo["id"]).exists()
+    arq = main.CONFIG.pasta_videos / f"{novo['id']}.mp4"
+    assert montagem.tem_audio(arq)
+    # a versao falada nao pode ser refeita pelo motor nem falar de novo
+    assert cliente.post(f"/api/trabalhos/{novo['id']}/repetir").status_code == 409
+    assert cliente.post(f"/api/trabalhos/{novo['id']}/falar", data={"texto": "x"}).status_code == 409
+
+
+@pytest.mark.skipif(not main.voz.disponivel(), reason="modelo de voz não instalado")
+def test_fala_maior_que_a_cena_vira_erro_claro(cliente, boca_falsa):
+    t = _pronto(cliente)
+    texto = "Esta fala é longa demais para caber numa cena de dois segundos, então precisa dar erro."
+    r = cliente.post(f"/api/trabalhos/{t['id']}/falar", data={"texto": texto})
+    novo = _esperar(cliente, r.json()["id"])
+    assert novo["estado"] == "erro"
+    assert "Encurte o texto" in novo["erro"]
+    assert not boca_falsa
+
+
+def test_falar_exige_boca_instalada_e_texto(cliente, monkeypatch):
+    t = _pronto(cliente)
+    monkeypatch.setattr(main.fala, "disponivel", lambda: False)
+    assert cliente.post(f"/api/trabalhos/{t['id']}/falar", data={"texto": "Oi."}).status_code == 503
+    monkeypatch.setattr(main.fala, "disponivel", lambda: True)
+    monkeypatch.setattr(main.voz, "disponivel", lambda: True)
+    assert cliente.post(f"/api/trabalhos/{t['id']}/falar", data={"texto": "  "}).status_code == 422
+    assert cliente.post(f"/api/trabalhos/{t['id']}/falar", data={"texto": "Oi.", "voz_id": "x"}).status_code == 422
+    pendente = _gerar(cliente).json()
+    assert cliente.post(f"/api/trabalhos/{pendente['id']}/falar", data={"texto": "Oi."}).status_code == 409
