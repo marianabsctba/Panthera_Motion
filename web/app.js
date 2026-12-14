@@ -1,7 +1,7 @@
 "use strict";
 
 const $ = (s) => document.querySelector(s);
-const estado = { formato: "16:9", qualidade: "rascunho", duracao: 2, tema: "", catalogo: null, arquivo: null };
+const estado = { formato: "16:9", qualidade: "rascunho", duracao: 2, tema: "", catalogo: null, arquivo: null, juntar: [] };
 
 const ROTULO_ESTADO = {
   fila: "Na fila", gerando: "Gerando", baixando: "Finalizando",
@@ -146,16 +146,190 @@ function formatarTempo(s) {
   return m ? `${m} min ${String(r).padStart(2, "0")} s` : `${r} s`;
 }
 
+
 function montarCard(t) {
   const card = $("#tpl-card").content.firstElementChild.cloneNode(true);
   card.dataset.id = t.id;
   card.dataset.chave = "";
+  ligarContinuar(card);
   return card;
 }
 
+// ---------- continuar cena ----------
+function ligarContinuar(card) {
+  const form = card.querySelector("form.continuar");
+  const c = estado.catalogo;
+  if (c) {
+    const chips = form.querySelector(".chips");
+    for (const t of c.temas) {
+      const b = el("button", { type: "button", class: "chip" }, t.rotulo);
+      b.addEventListener("click", () => { form.querySelector("textarea").value = t.prompt; });
+      chips.append(b);
+    }
+    for (const cam of c.cameras) form.querySelector(".cont-camera").append(el("option", { value: cam.id }, cam.rotulo));
+    for (const es of c.estilos) form.querySelector(".cont-estilo").append(el("option", { value: es.id }, es.rotulo));
+  }
+  form.querySelector(".fechar").addEventListener("click", () => { form.hidden = true; });
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const erro = form.querySelector(".erro-form");
+    erro.textContent = "";
+    const fd = new FormData();
+    fd.append("prompt", form.querySelector("textarea").value);
+    fd.append("camera", form.querySelector(".cont-camera").value);
+    fd.append("estilo", form.querySelector(".cont-estilo").value);
+    const botao = form.querySelector("button[type=submit]");
+    botao.disabled = true;
+    try {
+      await api(`/api/trabalhos/${card.dataset.id}/continuar`, { method: "POST", body: fd });
+      form.hidden = true;
+      form.reset();
+      await atualizarLista();
+    } catch (err) {
+      erro.textContent = err.message;
+    } finally {
+      botao.disabled = false;
+    }
+  });
+}
+
+function abrirContinuar(card) {
+  const form = card.querySelector("form.continuar");
+  form.hidden = false;
+  form.querySelector("textarea").focus();
+}
+
+// ---------- juntar cenas ----------
+const trabalhos = new Map();
+
+function alternarJuntar(id) {
+  const i = estado.juntar.indexOf(id);
+  if (i >= 0) estado.juntar.splice(i, 1); else estado.juntar.push(id);
+  desenharJuntar();
+}
+
+async function juntarSequencia(id) {
+  try {
+    const ids = await api(`/api/trabalhos/${id}/sequencia`);
+    const prontas = ids.filter((x) => trabalhos.get(x)?.estado === "pronto");
+    estado.juntar = prontas;
+    desenharJuntar();
+    $("#juntar").scrollIntoView({ behavior: "smooth", block: "start" });
+  } catch (e) { alert(e.message); }
+}
+
+function desenharJuntar() {
+  estado.juntar = estado.juntar.filter((id) => trabalhos.get(id)?.estado === "pronto");
+  const painel = $("#juntar");
+  painel.hidden = estado.juntar.length === 0;
+  const fila = $("#fila-cenas");
+  fila.replaceChildren();
+  let total = 0;
+  estado.juntar.forEach((id, i) => {
+    const t = trabalhos.get(id);
+    total += t.parametros.duracao;
+    const mover = (d) => {
+      const j = i + d;
+      [estado.juntar[i], estado.juntar[j]] = [estado.juntar[j], estado.juntar[i]];
+      desenharJuntar();
+    };
+    fila.append(el("li", {},
+      el("img", { src: t.foto, alt: "" }),
+      el("div", { class: "rotulo" }, `${i + 1}. ${t.cena > 1 ? `Cena ${t.cena}` : "Cena 1"} · ${t.parametros.duracao} s`),
+      el("div", { class: "botoes" },
+        el("button", { type: "button", "aria-label": "Mover para a esquerda", disabled: i === 0 ? "" : null, onclick: () => mover(-1) }, "‹"),
+        el("button", { type: "button", "aria-label": "Tirar", onclick: () => alternarJuntar(id) }, "×"),
+        el("button", { type: "button", "aria-label": "Mover para a direita", disabled: i === estado.juntar.length - 1 ? "" : null, onclick: () => mover(1) }, "›"),
+      ),
+    ));
+  });
+  $("#resumo-juntar").textContent = `${estado.juntar.length} cena${estado.juntar.length === 1 ? "" : "s"} · uns ${total} s de vídeo`;
+  $("#botao-juntar").textContent = estado.juntar.length > 1 ? `Juntar ${estado.juntar.length} cenas` : "Montar vídeo";
+  for (const [id, card] of cards) {
+    card.classList.toggle("na-fila", estado.juntar.includes(id));
+    const b = card.querySelector(".botao-juntar");
+    if (b) b.textContent = estado.juntar.includes(id) ? "Tirar da junção" : "Juntar";
+  }
+}
+
+async function juntar() {
+  const erro = $("#erro-juntar");
+  erro.textContent = "";
+  if (!estado.juntar.length) return;
+  const fd = new FormData();
+  fd.append("cenas", estado.juntar.join(","));
+  const musica = $("#musica").files[0];
+  if (musica) fd.append("musica", musica);
+  fd.append("volume", String($("#volume").value / 100));
+  fd.append("fade", $("#fade").value);
+  const botao = $("#botao-juntar");
+  botao.disabled = true;
+  try {
+    await api("/api/montagens", { method: "POST", body: fd });
+    estado.juntar = [];
+    $("#musica").value = "";
+    desenharJuntar();
+    await atualizarMontagens();
+  } catch (e) {
+    erro.textContent = e.message;
+  } finally {
+    botao.disabled = false;
+  }
+}
+
+const cardsMontagem = new Map();
+
+async function atualizarMontagens() {
+  let lista;
+  try { lista = await api("/api/montagens"); } catch { return []; }
+  $("#painel-montagens").hidden = lista.length === 0;
+  const container = $("#montagens");
+  const vistos = new Set();
+  lista.forEach((m, i) => {
+    vistos.add(m.id);
+    let card = cardsMontagem.get(m.id);
+    const chave = `${m.estado}|${m.erro}`;
+    if (!card || card.dataset.chave !== chave) {
+      const novo = el("article", { class: "card" },
+        el("div", { class: "midia" }, m.video
+          ? el("video", { src: m.video, controls: "", playsinline: "", preload: "metadata", poster: m.foto })
+          : el("img", { src: m.foto, alt: "", class: "esperando" })),
+        el("div", { class: "info" },
+          el("div", { class: "linha1" },
+            el("span", { class: `selo ${m.estado === "montando" ? "gerando" : m.estado}` },
+              m.estado === "montando" ? "Juntando" : m.estado === "pronto" ? "Pronto" : "Erro"),
+            el("span", { class: "tempo" }, m.duracao ? `${m.duracao} s` : "")),
+          el("p", { class: "detalhes" }, `${m.cenas.length} cena${m.cenas.length === 1 ? "" : "s"}${m.musica ? " · com música" : ""}`),
+          el("div", { class: "barra indeterminada", hidden: m.estado === "montando" ? null : "" }, el("div")),
+          el("p", { class: "etapa erro" }, m.erro || ""),
+          el("div", { class: "acoes" },
+            m.video ? el("a", { href: `${m.video}?baixar=1`, download: "" }, "Baixar") : "",
+            m.estado !== "montando" ? el("button", { type: "button", class: "perigo", onclick: () => apagarMontagem(m.id) }, "Apagar") : ""),
+        ),
+      );
+      novo.dataset.chave = chave;
+      if (card) card.replaceWith(novo);
+      card = novo;
+      cardsMontagem.set(m.id, card);
+    }
+    if (container.children[i] !== card) container.insertBefore(card, container.children[i] || null);
+  });
+  for (const [id, card] of cardsMontagem) {
+    if (!vistos.has(id)) { card.remove(); cardsMontagem.delete(id); }
+  }
+  return lista;
+}
+
+async function apagarMontagem(id) {
+  if (!confirm("Apagar este vídeo montado deste computador? As cenas continuam.")) return;
+  try { await api(`/api/montagens/${id}`, { method: "DELETE" }); } catch (e) { alert(e.message); }
+  atualizarMontagens();
+}
+
+// ---------- cards das gerações ----------
 function preencherCard(card, t) {
   const p = t.parametros;
-  const chave = [t.estado, t.etapa, t.progresso, t.erro, t.video, t.tempo_geracao].join("|");
+  const chave = [t.estado, t.etapa, t.progresso, t.erro, t.video, t.tempo_geracao, t.cena].join("|");
   if (card.dataset.chave === chave) return;
   const estadoAnterior = card.dataset.estado;
   card.dataset.chave = chave;
@@ -174,6 +348,8 @@ function preencherCard(card, t) {
   const selo = card.querySelector(".selo");
   selo.className = `selo ${t.estado}`;
   selo.textContent = ROTULO_ESTADO[t.estado] || t.estado;
+  if (t.cena > 1) selo.after(el("span", { class: "selo-cena" }, `Cena ${t.cena}`));
+  card.querySelectorAll(".selo-cena").forEach((s, i, todos) => { if (i < todos.length - 1 || t.cena <= 1) s.remove(); });
   card.querySelector(".tempo").textContent = t.tempo_geracao != null ? formatarTempo(t.tempo_geracao) : "";
   card.querySelector(".texto").textContent = p.prompt;
   card.querySelector(".texto").title = p.prompt;
@@ -202,6 +378,10 @@ function preencherCard(card, t) {
   acoes.replaceChildren();
   if (t.estado === "pronto" && t.video) {
     acoes.append(el("a", { href: `${t.video}?baixar=1`, download: "" }, "Baixar"));
+    acoes.append(el("button", { type: "button", class: "destaque", onclick: () => abrirContinuar(card) }, "Continuar cena"));
+    acoes.append(el("button", { type: "button", class: "botao-juntar", onclick: () => alternarJuntar(t.id) },
+      estado.juntar.includes(t.id) ? "Tirar da junção" : "Juntar"));
+    if (t.cena > 1) acoes.append(el("button", { type: "button", onclick: () => juntarSequencia(t.id) }, "Juntar a sequência"));
   }
   if (ativo) {
     acoes.append(el("button", { type: "button", onclick: () => acao(`/api/trabalhos/${t.id}/cancelar`, "POST") }, "Cancelar"));
@@ -227,8 +407,10 @@ async function atualizarLista() {
   const container = $("#lista");
   $("#vazio").hidden = lista.length > 0;
   const vistos = new Set();
+  trabalhos.clear();
   lista.forEach((t, i) => {
     vistos.add(t.id);
+    trabalhos.set(t.id, t);
     let card = cards.get(t.id);
     if (!card) { card = montarCard(t); cards.set(t.id, card); }
     preencherCard(card, t);
@@ -237,6 +419,7 @@ async function atualizarLista() {
   for (const [id, card] of cards) {
     if (!vistos.has(id)) { card.remove(); cards.delete(id); }
   }
+  desenharJuntar();
   return lista;
 }
 
@@ -262,14 +445,20 @@ async function atualizarEstado() {
 }
 
 async function ciclo() {
-  const lista = await atualizarLista();
-  const ativos = (lista || []).some((t) => ["fila", "gerando", "baixando"].includes(t.estado));
+  const [lista, montagens] = await Promise.all([atualizarLista(), atualizarMontagens()]);
+  const ativos = (lista || []).some((t) => ["fila", "gerando", "baixando"].includes(t.estado))
+    || (montagens || []).some((m) => m.estado === "montando");
   setTimeout(ciclo, ativos ? 1500 : 5000);
 }
 
 ligarSoltar();
 $("#form").addEventListener("submit", enviar);
-carregarCatalogo().catch((e) => { $("#erro-form").textContent = e.message; });
+$("#botao-juntar").addEventListener("click", juntar);
+$("#limpar-juntar").addEventListener("click", () => { estado.juntar = []; desenharJuntar(); });
+$("#volume").addEventListener("input", (e) => { $("#volume-valor").textContent = `${e.target.value}%`; });
+$("#fade").addEventListener("input", (e) => { $("#fade-valor").textContent = `${e.target.value} s`; });
+carregarCatalogo()
+  .catch((e) => { $("#erro-form").textContent = e.message; })
+  .finally(ciclo);
 atualizarEstado();
 setInterval(atualizarEstado, 10000);
-ciclo();

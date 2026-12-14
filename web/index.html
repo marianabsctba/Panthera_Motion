@@ -87,14 +87,46 @@
       </form>
     </section>
 
-    <section class="painel" aria-labelledby="t-geracoes">
-      <div class="cabeca">
-        <h2 id="t-geracoes">Gerações</h2>
-        <span class="armazenamento" id="armazenamento"></span>
-      </div>
-      <div id="lista" class="lista"></div>
-      <p class="vazio" id="vazio">Nenhuma geração ainda. Escolha uma foto e um tema pra começar.</p>
-    </section>
+    <div class="coluna">
+      <section class="painel juntar" id="juntar" aria-labelledby="t-juntar" hidden>
+        <div class="cabeca">
+          <h2 id="t-juntar">Juntar cenas</h2>
+          <button type="button" class="link" id="limpar-juntar">Limpar</button>
+        </div>
+        <ol class="fila-cenas" id="fila-cenas"></ol>
+        <div class="opcoes-juntar">
+          <label class="campo arquivo">
+            <span>Música (opcional)</span>
+            <input type="file" id="musica" accept=".mp3,.wav,.ogg,.opus,.flac,.m4a,.aac,audio/*">
+          </label>
+          <label class="campo">
+            <span>Volume da música: <output id="volume-valor">80%</output></span>
+            <input type="range" id="volume" min="0" max="150" value="80">
+          </label>
+          <label class="campo">
+            <span>Sumir no fim: <output id="fade-valor">2 s</output></span>
+            <input type="range" id="fade" min="0" max="6" value="2">
+          </label>
+        </div>
+        <p class="resumo" id="resumo-juntar"></p>
+        <button type="button" class="botao" id="botao-juntar">Juntar</button>
+        <p class="erro-form" id="erro-juntar" role="alert"></p>
+      </section>
+
+      <section class="painel" aria-labelledby="t-montagens" id="painel-montagens" hidden>
+        <h2 id="t-montagens">Vídeos montados</h2>
+        <div id="montagens" class="lista"></div>
+      </section>
+
+      <section class="painel" aria-labelledby="t-geracoes">
+        <div class="cabeca">
+          <h2 id="t-geracoes">Gerações</h2>
+          <span class="armazenamento" id="armazenamento"></span>
+        </div>
+        <div id="lista" class="lista"></div>
+        <p class="vazio" id="vazio">Nenhuma geração ainda. Escolha uma foto e um tema pra começar.</p>
+      </section>
+    </div>
   </main>
 
   <footer class="rodape">
@@ -111,6 +143,22 @@
         <p class="etapa"></p>
         <p class="detalhes"></p>
         <div class="acoes"></div>
+        <form class="continuar" hidden>
+          <label class="campo">
+            <span>O que acontece na próxima cena</span>
+            <textarea rows="3" maxlength="2000" required placeholder="ex.: she raises the wand and casts a bright green lightning spell"></textarea>
+          </label>
+          <div class="chips mini"></div>
+          <div class="duas">
+            <select class="cont-camera" aria-label="Câmera"></select>
+            <select class="cont-estilo" aria-label="Estilo"></select>
+          </div>
+          <div class="acoes">
+            <button type="submit" class="destaque">Gerar a próxima cena</button>
+            <button type="button" class="fechar">Fechar</button>
+          </div>
+          <p class="erro-form" role="alert"></p>
+        </form>
       </div>
     </article>
   </template>

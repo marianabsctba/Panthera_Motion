@@ -17,7 +17,7 @@ from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, imagem, presets, workflow
+from . import __version__, imagem, montagem, presets, workflow
 from .comfy import Comfy, ComfyErro, ComfyIndisponivel, erro_do_historico, video_da_saida
 from .config import CONFIG, RAIZ
 from .db import ESTADOS_FINAIS, Banco
@@ -190,6 +190,9 @@ async def ciclo(app: FastAPI):
     for t in banco.pendentes():
         if not t.get("prompt_id"):
             banco.atualizar(t["id"], estado="erro", etapa=None, erro="O app foi fechado antes de enviar ao motor.")
+    for m in banco.listar_montagens(500):
+        if m["estado"] == "montando":
+            banco.atualizar_montagem(m["id"], "erro", erro="O app foi fechado enquanto juntava. Junte de novo.")
     gerenciador.iniciar()
     yield
     await gerenciador.parar()
@@ -233,6 +236,16 @@ def _trabalho_ou_404(id_: str) -> dict:
     return t
 
 
+def _sequencia(id_: str) -> list[str]:
+    """Ids da primeira cena ate esta, seguindo o encadeamento."""
+    ids: list[str] = []
+    atual = banco.obter(id_)
+    while atual and atual["id"] not in ids and len(ids) < 100:
+        ids.append(atual["id"])
+        atual = banco.obter(atual["pai"]) if atual.get("pai") else None
+    return ids[::-1]
+
+
 def _publico(t: dict) -> dict:
     p = t["parametros"]
     agora = time.time()
@@ -240,6 +253,8 @@ def _publico(t: dict) -> dict:
     duracao = round(fim - t["inicio_geracao"]) if t.get("inicio_geracao") and fim else None
     return {
         "id": t["id"],
+        "pai": t.get("pai"),
+        "cena": len(_sequencia(t["id"])),
         "criado": t["criado"],
         "estado": t["estado"],
         "etapa": t.get("etapa"),
@@ -436,6 +451,165 @@ async def foto(id_: str):
     if not mini.is_file():
         await asyncio.to_thread(imagem.miniatura, origem, mini)
     return FileResponse(mini, media_type="image/jpeg")
+
+
+@app.get("/api/trabalhos/{id_}/sequencia")
+async def sequencia(id_: str):
+    _trabalho_ou_404(id_)
+    return _sequencia(id_)
+
+
+@app.post("/api/trabalhos/{id_}/continuar")
+async def continuar(
+    id_: str,
+    prompt: str = Form(...),
+    camera: str = Form(""),
+    estilo: str = Form(""),
+    tema: str = Form(""),
+    duracao: int = Form(0),
+    semente: str = Form(""),
+):
+    """Nova cena que comeca no ultimo quadro desta."""
+    t = _trabalho_ou_404(id_)
+    arq = CONFIG.pasta_videos / f"{t['id']}.mp4"
+    if t["estado"] != "pronto" or not arq.is_file():
+        raise HTTPException(409, "Só dá pra continuar uma cena que já está pronta.")
+    _checar_espaco()
+    ant = t["parametros"]
+    p = _montar_parametros(prompt, ant.get("negativo", ""), ant["formato"], ant["qualidade"],
+                           duracao or ant["duracao"], semente, tema, camera, estilo)
+    novo = uuid.uuid4().hex
+    destino = CONFIG.pasta_entradas / f"{novo}.png"
+    try:
+        await asyncio.to_thread(montagem.ultimo_quadro, arq, destino)
+    except montagem.ErroDeVideo as e:
+        raise HTTPException(500, str(e)) from e
+    banco.criar(novo, p, pai=t["id"])
+    await gerenciador.enviar(novo, destino, p)
+    return _publico(banco.obter(novo))
+
+
+# ---------------------------------------------------------------- montagens
+
+PASTA_MONTAGENS = CONFIG.dados / "montagens"
+PASTA_MUSICAS = CONFIG.dados / "musicas"
+MAX_MUSICA_MB = 40
+_EXT_MUSICA = {".mp3", ".wav", ".ogg", ".opus", ".flac", ".m4a", ".aac"}
+
+
+def _montagem_publica(m: dict) -> dict:
+    return {
+        "id": m["id"],
+        "criado": m["criado"],
+        "estado": m["estado"],
+        "cenas": m["cenas"],
+        "musica": bool(m.get("musica")),
+        "duracao": m.get("duracao"),
+        "erro": m.get("erro"),
+        "video": f"/api/montagens/{m['id']}/video" if m["estado"] == "pronto" else None,
+        "foto": f"/api/trabalhos/{m['cenas'][0]}/foto" if m["cenas"] else None,
+    }
+
+
+async def _executar_montagem(id_: str, cenas: list[montagem.Cena], largura: int, altura: int,
+                             musica: Path | None, volume: float, fade: float) -> None:
+    try:
+        total = await asyncio.to_thread(
+            montagem.juntar, cenas, largura, altura, PASTA_MONTAGENS / f"{id_}.mp4", musica, volume, fade
+        )
+        banco.atualizar_montagem(id_, "pronto", duracao=total)
+    except montagem.ErroDeVideo as e:
+        banco.atualizar_montagem(id_, "erro", erro=str(e))
+    except Exception:  # noqa: BLE001
+        log.exception("falha ao juntar")
+        banco.atualizar_montagem(id_, "erro", erro="Falha inesperada ao juntar as cenas.")
+
+
+_tarefas_montagem: set[asyncio.Task] = set()
+
+
+@app.post("/api/montagens")
+async def criar_montagem(
+    cenas: str = Form(...),
+    musica: UploadFile | None = File(None),
+    volume: float = Form(0.8),
+    fade: float = Form(2.0),
+):
+    ids = [c.strip() for c in cenas.split(",") if c.strip()]
+    if not ids or len(ids) > 40:
+        raise HTTPException(422, "Escolha de 1 a 40 cenas.")
+    lista = [_trabalho_ou_404(i) for i in ids]
+    for t in lista:
+        if t["estado"] != "pronto" or not (CONFIG.pasta_videos / f"{t['id']}.mp4").is_file():
+            raise HTTPException(409, "Todas as cenas precisam estar prontas.")
+    _checar_espaco()
+
+    id_ = uuid.uuid4().hex
+    caminho_musica = None
+    if musica is not None and musica.filename:
+        dados = await musica.read(MAX_MUSICA_MB * 1024 * 1024 + 1)
+        if len(dados) > MAX_MUSICA_MB * 1024 * 1024:
+            raise HTTPException(422, f"A música passa de {MAX_MUSICA_MB} MB.")
+        if not montagem.audio_parece_valido(dados, musica.filename):
+            raise HTTPException(422, "Use uma música MP3, WAV, OGG, FLAC ou M4A.")
+        ext = Path(musica.filename).suffix.lower()
+        ext = ext if ext in _EXT_MUSICA else ".bin"
+        PASTA_MUSICAS.mkdir(parents=True, exist_ok=True)
+        caminho_musica = PASTA_MUSICAS / f"{id_}{ext}"
+        caminho_musica.write_bytes(dados)
+        if not await asyncio.to_thread(montagem.tem_audio, caminho_musica):
+            caminho_musica.unlink(missing_ok=True)
+            raise HTTPException(422, "Não achei áudio nesse arquivo.")
+
+    primeira = lista[0]["parametros"]
+    cenas_ffmpeg = []
+    for i, t in enumerate(lista):
+        continua = i > 0 and t.get("pai") == lista[i - 1]["id"]
+        cenas_ffmpeg.append(montagem.Cena(CONFIG.pasta_videos / f"{t['id']}.mp4", t["parametros"]["quadros"], continua))
+
+    banco.criar_montagem(id_, ids, caminho_musica.name if caminho_musica else None)
+    tarefa = asyncio.create_task(_executar_montagem(
+        id_, cenas_ffmpeg, primeira["largura"], primeira["altura"], caminho_musica,
+        max(0.0, min(volume, 2.0)), max(0.0, min(fade, 10.0)),
+    ))
+    _tarefas_montagem.add(tarefa)
+    tarefa.add_done_callback(_tarefas_montagem.discard)
+    return _montagem_publica(banco.obter_montagem(id_))
+
+
+def _montagem_ou_404(id_: str) -> dict:
+    m = banco.obter_montagem(id_) if _ID.match(id_) else None
+    if not m:
+        raise HTTPException(404, "Montagem não encontrada.")
+    return m
+
+
+@app.get("/api/montagens")
+async def listar_montagens():
+    return [_montagem_publica(m) for m in banco.listar_montagens()]
+
+
+@app.get("/api/montagens/{id_}/video")
+async def video_montagem(id_: str, baixar: int = 0):
+    m = _montagem_ou_404(id_)
+    arq = PASTA_MONTAGENS / f"{m['id']}.mp4"
+    if m["estado"] != "pronto" or not arq.is_file():
+        raise HTTPException(404, "Vídeo ainda não está pronto.")
+    return FileResponse(arq, media_type="video/mp4",
+                        filename=f"panthera_motion_montagem_{m['id'][:8]}.mp4" if baixar else None,
+                        content_disposition_type="attachment" if baixar else "inline")
+
+
+@app.delete("/api/montagens/{id_}")
+async def apagar_montagem(id_: str):
+    m = _montagem_ou_404(id_)
+    if m["estado"] == "montando":
+        raise HTTPException(409, "Espere terminar de juntar.")
+    (PASTA_MONTAGENS / f"{m['id']}.mp4").unlink(missing_ok=True)
+    if m.get("musica"):
+        (PASTA_MUSICAS / Path(m["musica"]).name).unlink(missing_ok=True)
+    banco.apagar_montagem(m["id"])
+    return {"ok": True}
 
 
 app.mount("/", StaticFiles(directory=str(RAIZ / "web"), html=True), name="web")

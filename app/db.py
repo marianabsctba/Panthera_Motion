@@ -23,7 +23,17 @@ CREATE TABLE IF NOT EXISTS trabalhos (
     erro TEXT,
     video TEXT,
     inicio_geracao REAL,
-    fim_geracao REAL
+    fim_geracao REAL,
+    pai TEXT
+);
+CREATE TABLE IF NOT EXISTS montagens (
+    id TEXT PRIMARY KEY,
+    criado REAL NOT NULL,
+    estado TEXT NOT NULL,
+    cenas TEXT NOT NULL,
+    musica TEXT,
+    duracao REAL,
+    erro TEXT
 );
 """
 
@@ -37,15 +47,18 @@ class Banco:
         with self._trava:
             self._con.execute("PRAGMA journal_mode=WAL")
             self._con.executescript(_ESQUEMA)
+            colunas = {l[1] for l in self._con.execute("PRAGMA table_info(trabalhos)")}
+            if "pai" not in colunas:  # banco criado antes das cenas encadeadas
+                self._con.execute("ALTER TABLE trabalhos ADD COLUMN pai TEXT")
             self._con.commit()
 
-    def criar(self, id_: str, parametros: dict) -> None:
+    def criar(self, id_: str, parametros: dict, pai: str | None = None) -> None:
         agora = time.time()
         with self._trava:
             self._con.execute(
-                "INSERT INTO trabalhos (id, criado, atualizado, estado, etapa, parametros) "
-                "VALUES (?, ?, ?, 'fila', 'Na fila', ?)",
-                (id_, agora, agora, json.dumps(parametros, ensure_ascii=False)),
+                "INSERT INTO trabalhos (id, criado, atualizado, estado, etapa, parametros, pai) "
+                "VALUES (?, ?, ?, 'fila', 'Na fila', ?, ?)",
+                (id_, agora, agora, json.dumps(parametros, ensure_ascii=False), pai),
             )
             self._con.commit()
 
@@ -91,6 +104,41 @@ class Banco:
         with self._trava:
             self._con.execute("DELETE FROM trabalhos WHERE id = ?", (id_,))
             self._con.commit()
+
+    # ---- montagens (cenas juntadas) ----
+    def criar_montagem(self, id_: str, cenas: list[str], musica: str | None) -> None:
+        with self._trava:
+            self._con.execute(
+                "INSERT INTO montagens (id, criado, estado, cenas, musica) VALUES (?, ?, 'montando', ?, ?)",
+                (id_, time.time(), json.dumps(cenas), musica),
+            )
+            self._con.commit()
+
+    def atualizar_montagem(self, id_: str, estado: str, duracao: float | None = None, erro: str | None = None) -> None:
+        with self._trava:
+            self._con.execute("UPDATE montagens SET estado = ?, duracao = ?, erro = ? WHERE id = ?", (estado, duracao, erro, id_))
+            self._con.commit()
+
+    def obter_montagem(self, id_: str) -> dict | None:
+        with self._trava:
+            l = self._con.execute("SELECT * FROM montagens WHERE id = ?", (id_,)).fetchone()
+        return _dict_montagem(l) if l else None
+
+    def listar_montagens(self, limite: int = 50) -> list[dict]:
+        with self._trava:
+            ls = self._con.execute("SELECT * FROM montagens ORDER BY criado DESC LIMIT ?", (limite,)).fetchall()
+        return [_dict_montagem(l) for l in ls]
+
+    def apagar_montagem(self, id_: str) -> None:
+        with self._trava:
+            self._con.execute("DELETE FROM montagens WHERE id = ?", (id_,))
+            self._con.commit()
+
+
+def _dict_montagem(linha: sqlite3.Row) -> dict:
+    d = dict(linha)
+    d["cenas"] = json.loads(d["cenas"])
+    return d
 
 
 def _dict(linha: sqlite3.Row) -> dict:

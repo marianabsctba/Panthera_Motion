@@ -134,3 +134,67 @@ def test_ids_invalidos(cliente, id_):
 def test_estado_mostra_gpu(cliente):
     s = cliente.get("/api/estado").json()
     assert s["motor_online"] and s["modelos"]["modelo"]
+
+
+def _pronto(cliente, cor="red"):
+    import subprocess
+    from app import montagem
+    t = _gerar(cliente).json()
+    destino = main.CONFIG.pasta_videos / f"{t['id']}.mp4"
+    subprocess.run([montagem.FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi",
+                    "-i", f"color=c={cor}:s=352x640:r=24", "-frames:v", "49", "-pix_fmt", "yuv420p", str(destino)], check=True)
+    main.banco.atualizar(t["id"], estado="pronto", video=destino.name)
+    return t
+
+
+def test_continuar_cena_usa_o_ultimo_quadro(cliente):
+    t = _pronto(cliente)
+    r = cliente.post(f"/api/trabalhos/{t['id']}/continuar", data={"prompt": "she casts the spell", "camera": "aproxima"})
+    assert r.status_code == 200, r.text
+    novo = r.json()
+    assert novo["pai"] == t["id"] and novo["cena"] == 2
+    assert novo["parametros"]["formato"] == "9:16"
+    assert cliente.get(f"/api/trabalhos/{novo['id']}/sequencia").json() == [t["id"], novo["id"]]
+    assert "push-in" in cliente.motor.grafos[-1]["5"]["inputs"]["text"]
+
+
+def test_continuar_exige_cena_pronta(cliente):
+    t = _gerar(cliente).json()
+    assert cliente.post(f"/api/trabalhos/{t['id']}/continuar", data={"prompt": "x"}).status_code == 409
+
+
+def test_juntar_cenas_com_musica(cliente):
+    import time
+    import subprocess
+    from app import montagem
+    a = _pronto(cliente, "red")
+    b = _pronto(cliente, "green")
+    musica = main.CONFIG.dados / "teste.wav"
+    subprocess.run([montagem.FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi",
+                    "-i", "sine=frequency=440:duration=6", str(musica)], check=True)
+    r = cliente.post("/api/montagens", data={"cenas": f"{a['id']},{b['id']}", "volume": "0.5"},
+                     files={"musica": ("trilha.wav", musica.read_bytes(), "audio/wav")})
+    assert r.status_code == 200, r.text
+    m = r.json()
+    for _ in range(100):
+        m = next(x for x in cliente.get("/api/montagens").json() if x["id"] == m["id"])
+        if m["estado"] != "montando":
+            break
+        time.sleep(0.2)
+    assert m["estado"] == "pronto", m
+    assert m["duracao"] == pytest.approx(98 / 24, abs=0.01)
+    v = cliente.get(m["video"])
+    assert v.status_code == 200 and v.headers["content-type"] == "video/mp4"
+    assert cliente.delete(f"/api/montagens/{m['id']}").status_code == 200
+
+
+def test_juntar_recusa_musica_falsa(cliente):
+    a = _pronto(cliente)
+    r = cliente.post("/api/montagens", data={"cenas": a["id"]},
+                     files={"musica": ("trilha.mp3", b"MZ\x90\x00 nao sou musica", "audio/mpeg")})
+    assert r.status_code == 422
+
+
+def test_juntar_recusa_cena_que_nao_esta_pronta(cliente):
+    t = _gerar(cliente).json()
+    assert cliente.post("/api/montagens", data={"cenas": t["id"]}).status_code == 409

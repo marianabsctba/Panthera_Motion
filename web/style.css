@@ -187,3 +187,31 @@ textarea:focus, select:focus, input:focus { outline: none; border-color: var(--r
 .rodape { display: flex; justify-content: center; padding: 0 0 28px; }
 .assinatura { color: var(--suave); font-size: 11px; text-align: center; }
 .assinatura b { display: block; background: var(--metal-texto); background-clip: text; -webkit-background-clip: text; color: transparent; font-family: "Mr De Haviland", cursive; font-size: 30px; font-weight: 400; line-height: 1.1; }
+/* Coluna da direita */
+.coluna { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
+.link { background: none; border: 0; color: var(--suave); font: inherit; font-size: 12px; cursor: pointer; text-decoration: underline; }
+.link:hover { color: #ffc4e8; }
+
+/* Juntar cenas */
+.juntar { border-color: #6b2350; box-shadow: 0 0 0 1px rgb(255 95 189 / 12%), 0 8px 30px rgb(255 31 168 / 8%); }
+.fila-cenas { list-style: none; margin: 0 0 14px; padding: 0; display: flex; gap: 10px; overflow-x: auto; padding-bottom: 6px; }
+.fila-cenas li { flex: none; width: 120px; background: var(--painel-2); border: 1px solid var(--borda); border-radius: 10px; overflow: hidden; font-size: 12px; }
+.fila-cenas img { width: 100%; height: 68px; object-fit: cover; display: block; }
+.fila-cenas .rotulo { padding: 4px 8px 0; color: var(--suave); }
+.fila-cenas .botoes { display: flex; justify-content: space-between; padding: 2px 4px 4px; }
+.fila-cenas button { background: none; border: 0; color: var(--texto); cursor: pointer; font-size: 14px; padding: 2px 6px; border-radius: 6px; }
+.fila-cenas button:hover:not(:disabled) { background: #26262e; color: #ffc4e8; }
+.fila-cenas button:disabled { opacity: .3; cursor: default; }
+.opcoes-juntar { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 12px; margin-bottom: 12px; }
+@media (max-width: 900px) { .opcoes-juntar { grid-template-columns: 1fr; } }
+.opcoes-juntar input[type="file"] { padding: 7px; font-size: 12px; }
+input[type="range"] { padding: 0; border: 0; background: none; accent-color: #ff5fbd; }
+output { color: #ffc4e8; text-transform: none; letter-spacing: 0; }
+
+/* Cena encadeada */
+.selo-cena { font-size: 11px; padding: 3px 8px; border-radius: 6px; margin-left: 6px; color: #ffe3f4; background: linear-gradient(90deg, #7d1257, #c2237f); }
+.card.na-fila { border-color: #e873bd; box-shadow: 0 0 0 1px #e873bd inset; }
+.continuar { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; padding-top: 10px; border-top: 1px solid var(--borda); }
+.continuar select { padding: 7px 8px; font-size: 13px; }
+.chips.mini .chip { padding: 4px 9px; font-size: 12px; }
+.acoes .destaque { border-color: #e873bd; background: var(--metal-botao); color: #fff; }
