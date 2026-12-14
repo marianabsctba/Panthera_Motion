@@ -122,6 +122,8 @@ if ($LASTEXITCODE -ne 0) {
         einops==0.8.1 "imageio[ffmpeg]" omegaconf ffmpeg-python moviepy requests mmengine
     & $musePy -m pip install -q -c $trava --extra-index-url $cu118 "mmcv==2.0.1" -f https://download.openmmlab.com/mmcv/dist/cu118/torch2.0.0/index.html
     & $musePy -m pip install -q -c $trava --extra-index-url $cu118 "mmdet==3.1.0" "mmpose==1.1.0"
+    # GFPGAN: devolve a nitidez da boca (o MuseTalk trabalha em 256 px)
+    & $musePy -m pip install -q -c $trava --extra-index-url $cu118 gfpgan==1.3.8
     & $musePy -c "import torch, mmcv, mmpose; from mmcv.ops import nms; assert torch.cuda.is_available(), 'CUDA não disponível'"
     if ($LASTEXITCODE -ne 0) { throw "O ambiente do MuseTalk não ficou certo." }
 
@@ -145,6 +147,20 @@ if ($LASTEXITCODE -ne 0) {
         Write-Host "  baixando: $rel"
         curl.exe -L --fail --retry 5 -C - -o $destino "$hf/$($a[0])/resolve/main/$($a[1])"
         if ($LASTEXITCODE -ne 0) { throw "Falha ao baixar $rel" }
+    }
+    $pastaGf = Join-Path $muse "gfpgan\weights"
+    New-Item -ItemType Directory -Force $pastaGf | Out-Null
+    $pesosGf = @(
+        @("https://github.com/TencentARC/GFPGAN/releases/download/v1.3.0/GFPGANv1.4.pth", 348632874),
+        @("https://github.com/xinntao/facexlib/releases/download/v0.1.0/detection_Resnet50_Final.pth", 109497761),
+        @("https://github.com/xinntao/facexlib/releases/download/v0.2.2/parsing_parsenet.pth", 85331193)
+    )
+    foreach ($a in $pesosGf) {
+        $destino = Join-Path $pastaGf (Split-Path $a[0] -Leaf)
+        if ((Test-Path $destino) -and (Get-Item $destino).Length -eq $a[1]) { Write-Host "  já existe: $(Split-Path $destino -Leaf)"; continue }
+        Write-Host "  baixando: $(Split-Path $destino -Leaf)"
+        curl.exe -L --fail --retry 5 -C - -o $destino $a[0]
+        if ($LASTEXITCODE -ne 0) { throw "Falha ao baixar $(Split-Path $destino -Leaf)" }
     }
     # o MuseTalk chama "ffmpeg" pelo nome: usa o mesmo FFmpeg do app
     $pastaFf = Join-Path $Base "ffmpeg"

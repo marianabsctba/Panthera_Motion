@@ -91,7 +91,9 @@ As vozes naturais pegam o timbre de uma amostra curta da Dora e falam frase a fr
 
 Num vídeo pronto, **Fazer falar** cria uma versão em que o personagem fala o texto que você escreveu, com a boca sincronizada. A voz é gerada do texto (Kokoro) e o [MuseTalk 1.5](https://github.com/TMElyralab/MuseTalk) (MIT) mexe só a região da boca, quadro a quadro, mantendo o resto do vídeo.
 
-- O rosto precisa aparecer de frente e sem nada cobrindo a boca.
+- O rosto precisa aparecer de frente e sem nada cobrindo a boca. Quadros em que o rosto some (um clarão, por exemplo) ficam como estão.
+- Funciona melhor com expressão neutra ou boca fechada. Um grito de boca escancarada não vira fala direito: para cena falada, peça no texto da cena uma expressão firme de boca fechada.
+- Depois do MuseTalk vem um acabamento: o [GFPGAN](https://github.com/TencentARC/GFPGAN) devolve a nitidez da boca, a cor (batom, pele) volta do quadro original, e nos trechos sem fala a boca original volta aos poucos.
 - A fala tem que caber na cena. Antes e depois dela, a boca fica fechada.
 - A versão falada ocupa o lugar da cena original no **Juntar cenas**, e a fala entra no vídeo montado. Se tiver música, ela abaixa enquanto o personagem fala.
 - A boca usa a placa de vídeo, então a fala espera as gerações em andamento terminarem.
@@ -154,6 +156,7 @@ Juntar duas cenas de 5 s com narração levou 9 segundos. Fazer falar uma cena d
 - Modelo Wan 2.2 (Apache 2.0), da equipe Wan
 - Voz natural Chatterbox Multilingual (MIT), da Resemble AI, usado como programa separado
 - Voz Kokoro (Apache 2.0) via kokoro-onnx (MIT)
+- Nitidez da boca com GFPGAN v1.4 (Apache 2.0) e facexlib (MIT)
 - Boca sincronizada MuseTalk 1.5 (MIT), com Whisper tiny (MIT), SD VAE ft-mse (MIT), DWPose (Apache 2.0) e face-parsing BiSeNet (MIT), usado como programa separado
 - ComfyUI (GPL-3.0) e ComfyUI-GGUF (Apache 2.0), usados como programas separados, por HTTP
 - Fonte da assinatura: Mr De Haviland (SIL Open Font License)
