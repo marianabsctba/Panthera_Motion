@@ -255,7 +255,7 @@ def test_fazer_falar_cria_versao_falada(cliente, boca_falsa):
 def test_fala_maior_que_a_cena_vira_erro_claro(cliente, boca_falsa):
     t = _pronto(cliente)
     texto = "Esta fala é longa demais para caber numa cena de dois segundos, então precisa dar erro."
-    r = cliente.post(f"/api/trabalhos/{t['id']}/falar", data={"texto": texto})
+    r = cliente.post(f"/api/trabalhos/{t['id']}/falar", data={"texto": texto, "voz_id": "pf_dora"})
     novo = _esperar(cliente, r.json()["id"])
     assert novo["estado"] == "erro"
     assert "Encurte o texto" in novo["erro"]

@@ -62,3 +62,35 @@ def test_narracao_maior_que_o_video(tmp_path):
     voz.falar("Este texto é bem mais comprido do que um vídeo de um segundo consegue carregar.", "pf_dora", 1.0, fala)
     with pytest.raises(montagem.ErroDeVideo, match="narração"):
         montagem.juntar([montagem.Cena(v, 25, False)], 352, 640, tmp_path / "x.mp4", narracao=fala)
+
+
+# ---------------------------------------------------------------- vozes naturais
+
+def test_dividir_junta_frases_curtas_e_corta_as_longas():
+    # junta frases curtas, mas quebra depois de pergunta ou exclamacao
+    assert voz.dividir("Oi. Tudo bem? Eu sou a Panthera.") == ["Oi. Tudo bem?", "Eu sou a Panthera."]
+    assert voz.dividir("Um. Dois.", limite=40) == ["Um. Dois."]
+    longa = "palavra, " * 60
+    partes = voz.dividir(longa, limite=100)
+    assert all(0 < len(p) <= 100 for p in partes)
+    assert " ".join(partes).replace(" ", "") == longa.strip().replace(" ", "")
+    assert voz.dividir("Linha um\n\nLinha dois") == ["Linha um Linha dois"]
+
+
+def test_sem_voz_natural_instalada(tmp_path, monkeypatch):
+    monkeypatch.setattr(voz, "chatterbox_disponivel", lambda: False)
+    ids = [v["id"] for v in voz.vozes_disponiveis()]
+    assert "panthera_dramatica" not in ids and "pf_dora" in ids
+    assert voz.padrao() == "pf_dora"
+    with pytest.raises(voz.ErroDeVoz, match="não está instalada"):
+        voz.falar("Oi.", "panthera_dramatica", 1.0, tmp_path / "x.wav")
+
+
+@pytest.mark.skipif(not voz.chatterbox_disponivel(), reason="voz natural não instalada")
+def test_voz_dramatica_de_verdade(tmp_path):
+    assert voz.padrao() == "panthera_dramatica"
+    destino = tmp_path / "fala.wav"
+    segundos = voz.falar("Eu sou a Panthera. Prepare-se!", "panthera_dramatica", 1.0, destino, "cuda")
+    assert 1.0 < segundos < 8
+    assert montagem.duracao(destino) == pytest.approx(segundos, abs=0.1)
+    assert not destino.with_suffix(".bruto.wav").exists()

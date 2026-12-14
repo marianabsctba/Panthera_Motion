@@ -23,7 +23,7 @@ if ($LASTEXITCODE -ne 0) { throw "Precisa do Python 3.12 (py -3.12)." }
 if (-not (Get-Command nvidia-smi -ErrorAction SilentlyContinue)) { throw "Não achei placa NVIDIA (nvidia-smi). O motor local precisa dela." }
 nvidia-smi --query-gpu=name,memory.total --format=csv,noheader
 $disco = (Get-PSDrive ([IO.Path]::GetPathRoot($Base).TrimEnd(':\'))).Free / 1GB
-if ($disco -lt 30) { throw ("Pouco espaço em {0}: {1:N0} GB livres, precisa de uns 30 GB." -f $Base, $disco) }
+if ($disco -lt 40) { throw ("Pouco espaço em {0}: {1:N0} GB livres, precisa de uns 40 GB." -f $Base, $disco) }
 # sem cache do pip: os instaladores do PyTorch ocupam uns 8 GB e nao servem depois
 $env:PIP_NO_CACHE_DIR = "1"
 
@@ -72,6 +72,30 @@ foreach ($nome in @("kokoro-v1.0.onnx", "voices-v1.0.bin")) {
     if (Test-Path $destino) { Write-Host "  já existe: $nome"; continue }
     curl.exe -L --fail --retry 5 -o $destino "$k/$nome"
     if ($LASTEXITCODE -ne 0) { throw "Falha ao baixar $nome" }
+}
+
+Passo "Voz natural (Chatterbox Multilingual, uns 8 GB com o ambiente)"
+# Ambiente proprio (PyTorch 2.6): o app chama como processo, na placa ou no processador.
+$vozPy = Join-Path $Base "venv-voz\Scripts\python.exe"
+if (-not (Test-Path $vozPy)) { & py -3.12 -m venv (Join-Path $Base "venv-voz") }
+& $vozPy -m pip install -q --upgrade pip
+& $vozPy -m pip install -q torch==2.6.0 torchaudio==2.6.0 --index-url https://download.pytorch.org/whl/cu124
+& $vozPy -m pip install -q chatterbox-tts==0.1.7 --extra-index-url https://download.pytorch.org/whl/cu124
+& $vozPy -c "import torch; from chatterbox.mtl_tts import SUPPORTED_LANGUAGES; assert 'pt' in SUPPORTED_LANGUAGES"
+if ($LASTEXITCODE -ne 0) { throw "O ambiente da voz natural não ficou certo." }
+$pastaCb = Join-Path $pastaVoz "chatterbox"
+New-Item -ItemType Directory -Force $pastaCb | Out-Null
+$pesosCb = @(
+    @("ve.pt", 5698626), @("t3_mtl23ls_v2.safetensors", 2143989752), @("s3gen.pt", 1057165844),
+    @("grapheme_mtl_merged_expanded_v1.json", 69989), @("conds.pt", 107374), @("Cangjie5_TC.json", 1920163),
+    @("mtl_tokenizer.json", 68125), @("tokenizer.json", 25470)
+)
+foreach ($a in $pesosCb) {
+    $destino = Join-Path $pastaCb $a[0]
+    if ((Test-Path $destino) -and (Get-Item $destino).Length -eq $a[1]) { Write-Host "  já existe: $($a[0])"; continue }
+    Write-Host "  baixando: $($a[0])"
+    curl.exe -L --fail --retry 5 -C - -o $destino "$hf/ResembleAI/chatterbox/resolve/main/$($a[0])"
+    if ($LASTEXITCODE -ne 0) { throw "Falha ao baixar $($a[0])" }
 }
 
 Passo "Boca sincronizada (MuseTalk 1.5, uns 9 GB com o ambiente)"

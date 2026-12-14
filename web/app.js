@@ -516,6 +516,7 @@ async function carregarVozes() {
   estado.vozes = v.vozes;
   estado.boca = v.boca;
   for (const voz of v.vozes) $("#narracao-voz").append(el("option", { value: voz.id }, voz.rotulo));
+  $("#narracao-voz").value = v.padrao;
 }
 
 async function ouvirNarracao() {

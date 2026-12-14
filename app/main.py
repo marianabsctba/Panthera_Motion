@@ -494,6 +494,26 @@ async def continuar(
     return _publico(banco.obter(novo))
 
 
+# ---------------------------------------------------------------- placa de video
+
+async def _dispositivo_voz() -> str:
+    """Placa de video se ela estiver livre; senao o processador (mais lento, sem disputa)."""
+    if fala._trava.locked():
+        return "cpu"
+    try:
+        rodando, aguardando = await comfy.fila()
+    except ComfyIndisponivel:
+        return "cuda"
+    return "cpu" if rodando or aguardando else "cuda"
+
+
+def _voz_valida(voz_id: str) -> str:
+    voz_id = voz_id or voz.padrao()
+    if voz_id not in {v["id"] for v in voz.vozes_disponiveis()}:
+        raise HTTPException(422, "Voz inválida.")
+    return voz_id
+
+
 # ---------------------------------------------------------------- fala (boca sincronizada)
 
 _tarefas_fala: set[asyncio.Task] = set()
@@ -504,7 +524,7 @@ async def _executar_fala(id_: str, video: Path, duracao_video: float, cfg: dict)
     try:
         banco.atualizar(id_, estado="gerando", etapa="Gerando a voz", inicio_geracao=time.time())
         bruto = temp / "voz.wav"
-        await asyncio.to_thread(voz.falar, cfg["texto"], cfg["voz"], cfg["velocidade"], bruto)
+        await asyncio.to_thread(voz.falar, cfg["texto"], cfg["voz"], cfg["velocidade"], bruto, await _dispositivo_voz())
         audio = temp / "fala.wav"
         await asyncio.to_thread(fala.preparar_audio, bruto, cfg["atraso"], duracao_video, audio)
         # a boca usa a placa de video: espera a fila do motor esvaziar
@@ -535,7 +555,7 @@ async def _executar_fala(id_: str, video: Path, duracao_video: float, cfg: dict)
 async def falar(
     id_: str,
     texto: str = Form(...),
-    voz_id: str = Form("pf_dora"),
+    voz_id: str = Form(""),
     velocidade: float = Form(1.0),
     atraso: float = Form(0.3),
 ):
@@ -553,8 +573,7 @@ async def falar(
     texto = limpar_texto(texto, voz.MAX_TEXTO)
     if not texto:
         raise HTTPException(422, "Escreva o que o personagem fala.")
-    if voz_id not in {v["id"] for v in voz.VOZES}:
-        raise HTTPException(422, "Voz inválida.")
+    voz_id = _voz_valida(voz_id)
     _checar_espaco()
     cfg = {"texto": texto, "voz": voz_id, "velocidade": max(0.6, min(velocidade, 1.5)),
            "atraso": max(0.0, min(atraso, 10.0))}
@@ -603,7 +622,8 @@ async def _executar_montagem(id_: str, cenas: list[montagem.Cena], largura: int,
     try:
         if fala:
             arq_fala = PASTA_VOZES / f"{id_}.wav"
-            await asyncio.to_thread(voz.falar, fala["texto"], fala["voz"], fala["velocidade"], arq_fala)
+            await asyncio.to_thread(voz.falar, fala["texto"], fala["voz"], fala["velocidade"], arq_fala,
+                                    await _dispositivo_voz())
         total = await asyncio.to_thread(
             montagem.juntar, cenas, largura, altura, PASTA_MONTAGENS / f"{id_}.mp4", musica, volume, fade,
             arq_fala, fala["atraso"] if fala else 0.5, fala["volume"] if fala else 1.0,
@@ -626,7 +646,7 @@ async def criar_montagem(
     volume: float = Form(0.8),
     fade: float = Form(2.0),
     narracao: str = Form(""),
-    narracao_voz: str = Form("pf_dora"),
+    narracao_voz: str = Form(""),
     narracao_velocidade: float = Form(1.0),
     narracao_atraso: float = Form(0.5),
     narracao_volume: float = Form(1.0),
@@ -637,9 +657,7 @@ async def criar_montagem(
     if texto_fala:
         if not voz.disponivel():
             raise HTTPException(503, "O modelo de voz não está instalado. Rode o install.ps1.")
-        if narracao_voz not in {v["id"] for v in voz.VOZES}:
-            raise HTTPException(422, "Voz inválida.")
-        fala = {"texto": texto_fala, "voz": narracao_voz, "velocidade": max(0.6, min(narracao_velocidade, 1.5)),
+        fala = {"texto": texto_fala, "voz": _voz_valida(narracao_voz), "velocidade": max(0.6, min(narracao_velocidade, 1.5)),
                 "atraso": max(0.0, min(narracao_atraso, 10.0)), "volume": max(0.0, min(narracao_volume, 2.0))}
     if not ids or len(ids) > 40:
         raise HTTPException(422, "Escolha de 1 a 40 cenas.")
@@ -723,16 +741,18 @@ async def apagar_montagem(id_: str):
 
 @app.get("/api/vozes")
 async def vozes():
-    return {"disponivel": voz.disponivel(), "boca": fala.disponivel(), "vozes": voz.VOZES, "max_texto": voz.MAX_TEXTO}
+    return {"disponivel": voz.disponivel(), "boca": fala.disponivel(), "vozes": voz.vozes_disponiveis(),
+            "padrao": voz.padrao(), "max_texto": voz.MAX_TEXTO}
 
 
 @app.post("/api/vozes/previa")
-async def previa_voz(texto: str = Form(...), voz_id: str = Form("pf_dora"), velocidade: float = Form(1.0)):
+async def previa_voz(texto: str = Form(...), voz_id: str = Form(""), velocidade: float = Form(1.0)):
     """Gera so a fala, pra ouvir antes de juntar."""
     texto = limpar_texto(texto, voz.MAX_TEXTO)
+    voz_id = _voz_valida(voz_id)
     destino = PASTA_VOZES / "previa" / f"{uuid.uuid4().hex}.wav"
     try:
-        segundos = await asyncio.to_thread(voz.falar, texto, voz_id, velocidade, destino)
+        segundos = await asyncio.to_thread(voz.falar, texto, voz_id, velocidade, destino, await _dispositivo_voz())
     except voz.ErroDeVoz as e:
         raise HTTPException(422, str(e)) from e
     # guarda so as 5 previas mais novas
