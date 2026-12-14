@@ -103,5 +103,5 @@ def test_video_da_saida():
 def test_erro_de_memoria_vira_mensagem_clara():
     hist = {"status": {"status_str": "error", "messages": [
         ["execution_error", {"exception_message": "CUDA out of memory. Tried to allocate", "exception_type": "torch.OutOfMemoryError"}]]}}
-    assert "Rascunho" in erro_do_historico(hist)
+    assert "Rápida" in erro_do_historico(hist)
     assert erro_do_historico({"status": {"status_str": "success"}}) is None

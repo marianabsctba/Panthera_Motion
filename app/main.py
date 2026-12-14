@@ -296,7 +296,7 @@ async def catalogo():
 
 def _montar_parametros(prompt: str, negativo: str, formato: str, qualidade: str, duracao: int,
                        semente: str, tema: str, camera: str, estilo: str) -> dict:
-    if formato not in presets.RESOLUCOES["padrao"]:
+    if formato not in presets.RESOLUCOES["rapida"]:
         raise HTTPException(422, "Formato inválido.")
     if qualidade not in presets.QUALIDADES:
         raise HTTPException(422, "Qualidade inválida.")
@@ -349,7 +349,7 @@ async def gerar(
     prompt: str = Form(...),
     negativo: str = Form(""),
     formato: str = Form("16:9"),
-    qualidade: str = Form("rascunho"),
+    qualidade: str = Form("rapida"),
     duracao: int = Form(2),
     semente: str = Form(""),
     tema: str = Form(""),

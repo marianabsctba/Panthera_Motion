@@ -149,7 +149,7 @@ def erro_do_historico(historico: dict) -> str | None:
         if nome == "execution_error":
             msg = str(dados.get("exception_message", "")).strip()
             if "out of memory" in msg.lower() or "OutOfMemory" in str(dados.get("exception_type", "")):
-                return "Faltou memória na placa de vídeo. Tente a qualidade Rascunho ou uma duração menor."
+                return "Faltou memória na placa de vídeo. Tente a qualidade Rápida ou uma duração menor."
             return f"Erro no motor: {msg[:300]}"
         if nome == "execution_interrupted":
             return "Geração interrompida."

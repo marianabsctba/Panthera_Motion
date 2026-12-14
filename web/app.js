@@ -1,7 +1,7 @@
 "use strict";
 
 const $ = (s) => document.querySelector(s);
-const estado = { formato: "16:9", qualidade: "rascunho", duracao: 2, tema: "", catalogo: null, arquivo: null, juntar: [] };
+const estado = { formato: "16:9", qualidade: "rapida", duracao: 2, tema: "", catalogo: null, arquivo: null, juntar: [] };
 
 const ROTULO_ESTADO = {
   fila: "Na fila", gerando: "Gerando", baixando: "Finalizando",
@@ -163,7 +163,7 @@ function ligarContinuar(card) {
     const chips = form.querySelector(".chips");
     for (const t of c.temas) {
       const b = el("button", { type: "button", class: "chip" }, t.rotulo);
-      b.addEventListener("click", () => { form.querySelector("textarea").value = t.prompt; });
+      b.addEventListener("click", () => { form.querySelector("textarea").value = t.continuacao || t.prompt; });
       chips.append(b);
     }
     for (const cam of c.cameras) form.querySelector(".cont-camera").append(el("option", { value: cam.id }, cam.rotulo));

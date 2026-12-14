@@ -71,10 +71,10 @@ def montar(
             "inputs": {
                 "samples": ["9", 0],
                 "vae": ["3", 0],
-                "tile_size": 256,
+                "tile_size": 512,
                 "overlap": 64,
-                "temporal_size": 32,
-                "temporal_overlap": 4,
+                "temporal_size": 64,
+                "temporal_overlap": 8,
             },
         },
         "11": {"class_type": "CreateVideo", "inputs": {"images": ["10", 0], "fps": float(FPS)}},

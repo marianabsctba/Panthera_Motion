@@ -60,7 +60,7 @@ def _foto(w=800, h=600):
 
 
 def _gerar(c, **extra):
-    dados = {"prompt": "a person casts a spell", "formato": "9:16", "qualidade": "rascunho", "duracao": "2", **extra}
+    dados = {"prompt": "a person casts a spell", "formato": "9:16", "qualidade": "rapida", "duracao": "2", **extra}
     return c.post("/api/gerar", files={"foto": _foto()}, data=dados)
 
 
@@ -77,7 +77,7 @@ def test_gerar_cria_trabalho_e_manda_grafo(cliente):
     assert r.status_code == 200, r.text
     t = r.json()
     assert t["estado"] == "fila"
-    assert t["parametros"]["largura"] == 352 and t["parametros"]["altura"] == 640
+    assert t["parametros"]["largura"] == 544 and t["parametros"]["altura"] == 960
     g = cliente.motor.grafos[-1]
     assert g["9"]["inputs"]["seed"] == 42
     assert g["7"]["inputs"]["length"] == 49
